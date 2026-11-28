@@ -65,7 +65,7 @@
       "motor": "stock_cuda12",
       "ek_ayar": {"env": {"GGML_CUDA_CUBLAS_COMPUTE_TYPE": "f32"}},
       "durum": "topluluk",
-      "kanit": "[kullanici bildirdi, PR #6] RTX 3070 8 GB (8.6): stock motor, 243 kare tek gecis, uret.ps1 disinda; kalite kapisi kosulmadi. Sonra docs/KART_PROFILLERI.md tablosuna eklenen olcumler [kullanici bildirdi]: RTX 3060 12 GB (PR #11; ikinci rapor issue #23 ve issue #24: stock 209 kare 278 s, hazir sm_61 motor 717 s), RTX 3060 Laptop 6 GB iki ayri cihaz (PR #14, PR #15), RTX 3070 Ti 8 GB (PR #16), RTX 3050 8 GB (PR #19), RTX A4000 16 GB Linux (PR #18), RTX 3060 Laptop 6 GB Linux (PR #31, issue #33: yamali motor uret.sh ile 209 kare ve stock sd.cpp 209 kare, kapi gecti); bakimcilar tekrar etmedi.",
+      "kanit": "[kullanici bildirdi, PR #6] RTX 3070 8 GB (8.6): stock motor, 243 kare tek gecis, uret.ps1 disinda; kalite kapisi kosulmadi. Sonra docs/KART_PROFILLERI.md tablosuna eklenen olcumler [kullanici bildirdi]: RTX 3060 12 GB (PR #11; ikinci rapor issue #23 ve issue #24: stock 209 kare 278 s, hazir sm_61 motor 717 s), RTX 3060 Laptop 6 GB iki ayri cihaz (PR #14, PR #15), RTX 3070 Ti 8 GB (PR #16), RTX 3050 8 GB (PR #19), RTX A4000 16 GB Linux (PR #18), RTX 3060 Laptop 6 GB Linux (PR #31, issue #33: yamali motor uret.sh ile 209 kare ve stock sd.cpp 209 kare, kapi gecti), RTX 2050 Laptop 4 GB Windows (PR #39: yerel sm_86 derleme, yamalar dahil, stock degil; 192 kare iki asamada, motor generate_video 511.65 + 62.78 s, tepe 3107 MiB, hazir sm_61 motorla degil); bakimcilar tekrar etmedi.",
       "belge": "docs/RTX3070_STOCK_SDCPP.md"
     },
     {
