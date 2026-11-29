@@ -13,3 +13,22 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: docker compose --profile cli config --quiet
       - run: docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
+      - name: Check Docker build context
+        shell: bash
+        run: |
+          context=$(mktemp -d)
+          output=$(mktemp -d)
+          cp .dockerignore "$context/"
+          cd "$context"
+          mkdir -p vendor/VideoTurko/{engine,model,scripts} models core
+          touch vendor/VideoTurko/engine/sd-cli.exe vendor/VideoTurko/model/weight.gguf models/weight.gguf
+          touch core/jobs.py vendor/VideoTurko/scripts/uret.sh
+          docker build -o "type=local,dest=$output" -f - . <<'EOF'
+          FROM scratch
+          COPY . /
+          EOF
+          test -f "$output/core/jobs.py"
+          test -f "$output/vendor/VideoTurko/scripts/uret.sh"
+          test ! -e "$output/vendor/VideoTurko/engine"
+          test ! -e "$output/vendor/VideoTurko/model"
+          test ! -e "$output/models"
