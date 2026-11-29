@@ -2,7 +2,7 @@ import argparse
 import json
 
 from adapters.store import Store, state_root
-from core.jobs import DEFAULT_FRAMES, Request
+from core.domain import DEFAULT_FRAMES, Request
 
 
 def main():

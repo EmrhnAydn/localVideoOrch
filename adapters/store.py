@@ -3,7 +3,7 @@ import os
 import sqlite3
 import uuid
 
-from core.jobs import Job, Request
+from core.domain import Job, Request
 
 
 class Store:

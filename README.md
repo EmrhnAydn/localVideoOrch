@@ -2,7 +2,7 @@
 
 This public fork of [VideoTurko](https://github.com/alexturkey/VideoTurko) adds a lightweight job queue, native Windows worker, and Docker services for laptops with 16 GB of RAM and 4 GB of VRAM. The native planner has been tested on an RTX 3050 Ti Laptop GPU. A full render benchmark on that machine is still pending.
 
-A single-GPU text-to-video project for the RTX 3050 Ti Laptop GPU. A CPU control process accepts jobs. An independent worker invokes VideoTurko's pinned MiniMax H3 pipeline. The default mode exercises the real upstream planner without downloading weights. The render profile builds stable-diffusion.cpp and ggml for SM 86 and runs their CUDA inference code.
+The control CLI submits jobs to SQLite. A separate worker invokes the pinned VideoTurko wrapper for planning or rendering. Run `tools/prepare.py` to fetch the original scripts and patches under `vendor/VideoTurko/`. The upstream command-line tools and translations are available in that checkout.
 
 Read the [engineering review](docs/upstream-review.md) for bottlenecks and machine observations, the [architecture](docs/architecture.md) for directory ownership and lifecycle, and the [benchmark protocol](docs/benchmark.md) for the first real GPU runs.
 
@@ -68,7 +68,7 @@ The output for a completed job is under artifacts/<job-id>/runs/. Its status inc
 ## Checks
 
 ```powershell
-python -m unittest tests.test_jobs tests.test_models tests.test_worker -v
+python -m unittest discover -s tests -v
 docker compose --profile cli config --quiet
 docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
 ```

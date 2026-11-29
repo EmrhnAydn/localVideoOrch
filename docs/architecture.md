@@ -9,13 +9,25 @@ control CLI -> SQLite queue <- worker -> VideoTurko wrapper -> sd-cli (C++/CUDA)
 
 A command process submits work and exits. The native Windows Lite worker claims at most one queued job and exits when invoked with --once. The same worker supports persistent queue consumption in Docker. Windows uses a local SQLite database and a byte-range lock. Linux uses a local Docker volume and flock. Both processes can be started independently. The laptop profile needs no resident broker, server, model cache process or VM.
 
-## Ownership and dependencies
+## Clean Architecture review
+
+Follow one job from submission to completion. The control CLI constructs a validated Request and saves it. The worker selects a concrete queue and engine. The process_next use case claims the job, calls the engine and records the outcome through two small interfaces. This keeps GPU flags, subprocesses and SQLite transactions outside the execution policy.
+
+| Boundary | Code | What may change independently |
+| --- | --- | --- |
+| Domain | core/domain.py | Prompt, seed and frame constraints |
+| Application | core/jobs.py | Claiming work and recording a planned, completed or failed result |
+| Infrastructure | adapters/store.py, adapters/videoturko.py, adapters/model_inventory.py | Persistence, native wrapper invocation, model discovery and verification |
+| Entry points | services/control.py, services/worker.py, services/models.py | CLI syntax, process lifecycle and concrete dependency selection |
+
+The CLI and worker share a SQLite schema and local state directory. This suits a single-host deployment. Moving workers to another machine would require a new queue implementation and artifact transport. The current plan and render processes stay independent of a network broker.
+
+The tracked tree contains the orchestrator and its deployment recipes. The pinned vendor checkout supplies upstream scripts, patches and model manifests to both backends. Retained upstream notices and model-license documentation are part of the distribution.
+
+## Directory ownership
 
 | Directory | Responsibility |
 | --- | --- |
-| core/ | Request invariants, engine and queue interfaces, single-job execution policy |
-| adapters/ | SQLite transactions, native process invocation and artifact checks |
-| services/ | CLI composition and worker lifecycle |
 | deploy/ | CPU control/planner image and multi-stage native CUDA build |
 | tools/ | Reproduce the pinned source checkout |
 | tests/ | Exercise lifecycle invariants with an isolated database and substitute engine |
@@ -25,7 +37,7 @@ A command process submits work and exits. The native Windows Lite worker claims 
 | models/ | External weights mounted read-only in the render worker |
 | artifacts/ | Persistent per-job outputs and diagnostic logs |
 
-The domain imports only the standard library. The application depends on small queue and engine interfaces. Infrastructure implements those interfaces. Services assemble them. A second inference backend can implement the engine port while the queue and CLI retain their behavior.
+An additional inference backend can implement the engine port and be selected at worker startup.
 
 ## Job protocol
 

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from adapters.store import Store
-from core.jobs import Request
+from core.domain import Request
 
 
 class OneShotWorker(unittest.TestCase):

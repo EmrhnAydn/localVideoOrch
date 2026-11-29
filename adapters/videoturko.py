@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 
-from core.jobs import Job
+from core.domain import Job
 from adapters.model_inventory import native_model_dir
 
 
