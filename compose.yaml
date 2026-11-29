@@ -1,0 +1,21 @@
+services:
+  control:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: control
+    profiles: [cli]
+    volumes:
+      - state:/state
+  worker:
+    image: localvideoorch-planner:local
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: planner
+    init: true
+    volumes:
+      - state:/state
+      - ./artifacts:/artifacts
+volumes:
+  state: {}

@@ -1,0 +1,19 @@
+FROM nvidia/cuda:12.6.3-devel-ubuntu22.04 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends git cmake ninja-build build-essential ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY vendor/VideoTurko /opt/videoturko
+RUN VT_ROOT=/native VT_CUDA_ARCH=86 VT_BUILD_JOBS=1 bash /opt/videoturko/scripts/derle_linux.sh
+
+FROM nvidia/cuda:12.6.3-runtime-ubuntu22.04 AS runtime
+COPY vendor/VideoTurko/scripts/kapi-gereksinim-linux.txt /tmp/requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg ca-certificates \
+    && python3 -m pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && apt-get purge -y --auto-remove python3-pip && rm -rf /var/lib/apt/lists/* /tmp/requirements.txt
+COPY --from=build /native/engine/bin /opt/engine
+COPY vendor/VideoTurko/scripts/uret.sh vendor/VideoTurko/scripts/dikis_denetim.py vendor/VideoTurko/scripts/doku_norm.py /opt/videoturko/scripts/
+COPY vendor/VideoTurko/LICENSE vendor/VideoTurko/NOTICE /opt/videoturko/
+ENV VT_ENGINE_BIN=/opt/engine VT_MODEL_DIR=/models
+WORKDIR /app
+COPY core core
+COPY adapters adapters
+COPY services services
+ENTRYPOINT ["python3", "-m", "services.worker"]

@@ -1,6 +1,11 @@
+vendor/
+models/
+artifacts/
 __pycache__/
+.env
+.state/
+.venv/
 *.pyc
-# yerel agir/uretim klasorleri (yalniz kokte; /yol ile sabit)
 /model/
 /model_sm120/
 /engine/
@@ -9,11 +14,8 @@ __pycache__/
 /build_work/
 /indirme/
 /runs/
-/.venv/
 /.onbellek/
-# kokte duran uretilen videolar (alt klasorlerdeki ornek medya serbest)
 /*.avi
 /*.mp4
 /tani_raporu.txt
-
 /DURUM.md

@@ -1,0 +1,17 @@
+services:
+  worker:
+    image: localvideoorch-renderer:local
+    build:
+      dockerfile: deploy/Dockerfile.cuda
+      target: runtime
+    environment:
+      WORKER_MODE: render
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]

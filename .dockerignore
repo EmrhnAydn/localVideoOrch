@@ -1,0 +1,17 @@
+**
+!core/
+!core/*.py
+!adapters/
+!adapters/*.py
+!services/
+!services/*.py
+!vendor/
+!vendor/VideoTurko/
+!vendor/VideoTurko/LICENSE
+!vendor/VideoTurko/NOTICE
+!vendor/VideoTurko/scripts/
+!vendor/VideoTurko/scripts/*.sh
+!vendor/VideoTurko/scripts/*.py
+!vendor/VideoTurko/scripts/*.txt
+!vendor/VideoTurko/patches/
+!vendor/VideoTurko/patches/**
