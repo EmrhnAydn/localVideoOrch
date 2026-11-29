@@ -1,6 +1,6 @@
 # Local Video Orchestrator
 
-This public fork of [VideoTurko](https://github.com/alexturkey/VideoTurko) adds a lightweight job queue, native Windows worker, and Docker services for laptops with 16 GB of RAM and 4 GB of VRAM. The native planner has been tested on an RTX 3050 Ti Laptop GPU. A full render benchmark on that machine is still pending.
+This public fork of [VideoTurko](https://github.com/alexturkey/VideoTurko) adds a lightweight job queue, native Windows worker, and Docker services for laptops with 16 GB of RAM and 4 GB of VRAM. On an RTX 3050 Ti Laptop GPU, the native worker generated a 39-frame, 640×384 video with audio in six minutes and passed the upstream quality gate. See the [benchmark record](docs/benchmark.md) for inputs and memory measurements.
 
 The control CLI submits jobs to SQLite. A separate worker invokes the pinned VideoTurko wrapper for planning or rendering. Run `tools/prepare.py` to fetch the original scripts and patches under `vendor/VideoTurko/`. The upstream command-line tools and translations are available in that checkout.
 
@@ -8,7 +8,7 @@ Read the [engineering review](docs/upstream-review.md) for bottlenecks and machi
 
 ## Laptop Lite on Windows
 
-Track delivered work and the acceptance criteria for the first real render in the [development plan](docs/development-plan.md).
+Track delivered work and remaining experiments in the [development plan](docs/development-plan.md).
 
 Inspect the native worker's model directory with `.\.venv\Scripts\python.exe -m services.models`. Add `--verify` to compare file contents against the pinned SHA-256 hashes. Both modes are read-only. The command emits JSON and exits with 0 when the requested checks pass, 1 for missing or mismatched weights, and 2 for an unreadable or invalid manifest.
 

@@ -25,13 +25,29 @@ For each run retain job ID, exact input, cold/warm designation, elapsed seconds,
 
 ## Laptop Lite planning comparison
 
-The pinned Windows wrapper planned 39 frames as 2,880 tokens and 56 frames as 4,080 tokens. Both used 640x384, seed 42, the same sailboat prompt, a single stage and f32 compute on the detected 4,096 MiB GPU. The shorter clip reduces the token count by 29.4%. This measures the input workload. Wall time, peak host memory, peak VRAM and quality still need a real render. The prior Docker planner used 16.33 MiB in an idle sample, excluding the Docker VM. The native one-shot worker exits after the job, releasing its process memory.
+The pinned Windows wrapper planned 39 frames as 2,880 tokens and 56 frames as 4,080 tokens. Both used 640x384, seed 42, the same sailboat prompt, a single stage and f32 compute on the detected 4,096 MiB GPU. The shorter clip reduces the token count by 29.4%. This measures the input workload. The native measurements below cover the 39-frame case. The prior Docker planner used 16.33 MiB in an idle sample, excluding the Docker VM. The native one-shot worker exits after the job, releasing its process memory.
 
 ## Native setup verified on November 29, 2026
 
 The Windows installer at VideoTurko revision `79c024fc076ac1babee8a9277052515809e501d6` selected `stock_cuda12` for Ampere. The installed sd-cli.exe has SHA-256 `add0215fec1e081d81c212617aa32735cc5f19d9a593223109784cd309ad6d46`. Its device listing loaded the CUDA backend and identified the RTX 3050 Ti Laptop GPU as CUDA0 with compute capability 8.6. Native ffprobe 9.0.2 and the worker's media check accepted a synthetic 39-frame AVI with audio and rejected a 38-frame AVI for the same request.
 
-With that engine selected, the native wrapper planned 39, 56, 141 and 209 frames at 2,880, 4,080, 10,080 and 14,880 tokens respectively. All four plans selected one stage and f32. The stock engine lacks the patched latent handoff used by the Linux profile. Model inventory still reported four missing files, so these checks establish setup and scheduling only. Two host samples taken outside a render saw 1.91 and 2.33 GiB available RAM out of 15.75 GiB. Recheck headroom immediately before the baseline.
+With that engine selected, the native wrapper planned 39, 56, 141 and 209 frames at 2,880, 4,080, 10,080 and 14,880 tokens respectively. All four plans selected one stage and f32. The stock engine lacks the patched latent handoff used by the Linux profile. These dry runs preceded weight installation.
+
+## Accepted native baseline on November 29, 2026
+
+Three fresh Windows worker processes rendered `A sailboat crosses a calm lake.` at seed 42, 640x384, 39 frames, 24 fps, six steps and f32. The laptop was on AC power using the Balanced Windows power plan, NVIDIA driver 617.14 and the stock engine identified above. Each of the four files in the pinned model manifest passed SHA-256 verification. The first launch followed installation and hashing. The degree of filesystem cache warming was uncontrolled. The Docker compiler was paused throughout these measurements.
+
+| Launch and job ID | Wrapper time | Diffusion | Video / audio decode | Peak GPU memory | Peak GPU temperature | Available host RAM, first sample / minimum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First `09b29b109489408980e79f035b144819` | 360.281 s | 285.88 s | 20.64 / 3.21 s | 3,089 MiB | 72 °C | 3,142 / 5 MiB |
+| Warm 1 `8540f046e14140439f1068ea086af214` | 268.891 s | 203.26 s | 21.88 / 3.08 s | 3,111 MiB | 74 °C | 7,013 / 14 MiB |
+| Warm 2 `3583870c4d92445ba29427a9743023ed` | 156.421 s | 83.89 s | 20.70 / 2.96 s | 3,111 MiB | 78 °C | 8,109 / 2 MiB |
+
+The warm median was 212.656 s for 39 accepted frames. Individual throughput was 0.108, 0.145 and 0.249 frames per wall-clock second. Wrapper time includes its gate. The additional orchestrator media check and queue wait are outside that interval. Separate full model-load and validation times were unavailable. GPU samples were requested every 500 ms.
+
+All three AVI files had SHA-256 `72c221a95fb8b43a57261c4fd369826bd3941ddc5e31365d75934df43910a108`. ffprobe decoded 39 frames and found audio in every run. The upstream gate measured noise 1.05 and mean flow 0.68. The contact sheet shows the sailboat throughout, including the final sampled frame. Logs and media are under `artifacts/<job-id>/` and the host/GPU traces under `artifacts/{first39,warm39a,warm39b}-<job-id>/`.
+
+Peak sampled system RAM usage was 15.74, 15.73 and 15.74 GiB out of 15.75 GiB. Median system-wide page input was about 36,735, 34,160 and 22,350 pages/s, including file-backed reads from mapped weights. Page output occurred in 11/272, 12/206 and 8/120 host samples respectively. The first run's system pagefile usage grew from about 0.5 to 2 GiB. Available host memory varied considerably between runs. The timing spread cannot be attributed to cache alone. Under this memory pressure the largest verified native profile remains 39 frames. Larger profiles are dry-run plans.
 
 ## Docker runtime verification on November 29, 2026
 
