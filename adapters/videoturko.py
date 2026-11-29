@@ -10,6 +10,35 @@ from core.domain import Job
 from adapters.model_inventory import native_model_dir
 
 
+def verify_media(probe: str, output: Path, expected_frames: int, directory: Path) -> None:
+    result = subprocess.run(
+        [probe, "-v", "error", "-count_frames", "-show_entries",
+         "stream=codec_type,width,height,nb_read_frames", "-of", "json", str(output)],
+        capture_output=True, text=True, errors="replace",
+    )
+    report = directory / "media-check.json"
+    try:
+        streams = json.loads(result.stdout)["streams"]
+    except (ValueError, KeyError, TypeError):
+        streams = []
+    video = next((s for s in streams if s["codec_type"] == "video"), {})
+    errors = []
+    if result.returncode or result.stderr.strip():
+        errors.append("ffprobe reported an error")
+    if (video.get("width"), video.get("height")) != (640, 384):
+        errors.append("Expected a 640x384 video stream")
+    if video.get("nb_read_frames") != str(expected_frames):
+        errors.append(f"Expected {expected_frames} decoded video frames")
+    if not any(s["codec_type"] == "audio" for s in streams):
+        errors.append("Expected an audio stream")
+    report.write_text(json.dumps({
+        "expected_frames": expected_frames, "streams": streams, "passed": not errors,
+        "errors": errors, "ffprobe_exit": result.returncode, "stderr": result.stderr.strip(),
+    }, indent=2), encoding="utf-8")
+    if errors:
+        raise RuntimeError(f"{', '.join(errors)}. See {report}")
+
+
 class VideoTurko:
     def __init__(self, artifacts: Path):
         self.artifacts = artifacts
@@ -70,12 +99,5 @@ class VideoTurko:
         outputs = list(directory.glob("runs/*/video.avi"))
         if len(outputs) != 1 or outputs[0].stat().st_size == 0:
             raise RuntimeError(f"Expected one gated video. See {log}")
-        metadata = subprocess.check_output(
-            [probe, "-v", "error", "-show_entries", "stream=codec_type,width,height",
-             "-of", "json", str(outputs[0])], text=True)
-        streams = json.loads(metadata)["streams"]
-        has_video = any(s["codec_type"] == "video" and
-                        (s.get("width"), s.get("height")) == (640, 384) for s in streams)
-        if not has_video or not any(s["codec_type"] == "audio" for s in streams):
-            raise RuntimeError("Output requires a 640x384 video stream and an audio stream")
+        verify_media(probe, outputs[0], job.request.frames, directory)
         return str(outputs[0])

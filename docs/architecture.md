@@ -41,7 +41,7 @@ An additional inference backend can implement the engine port and be selected at
 
 ## Job protocol
 
-Submission creates an immutable request and job ID. A transaction changes the oldest eligible job from queued to running. An OS file lock in the shared state directory admits one worker per mode. A render occupies the GPU through decoding and quality validation. Only a successful wrapper exit with a nonempty AVI produces completed. A plan produces planned. Wrapper failures retain the upstream exit code and log path.
+Submission creates an immutable request and job ID. A transaction changes the oldest eligible job from queued to running. An OS file lock in the shared state directory admits one worker per mode. A render occupies the GPU through decoding and quality validation. After a successful wrapper exit, the worker checks the nonempty AVI with ffprobe. Completion requires a 640x384 video stream with the requested number of decoded frames and an audio stream. The job directory retains media-check.json with the observed streams and verdict. A plan produces planned. Wrapper failures retain the upstream exit code and log path.
 
 After worker loss, the next worker acquires the lock and marks abandoned jobs of its mode failed. Resubmission creates a fresh ID and output directory. Container shutdown terminates its process tree. Select one render backend and one state directory per physical GPU. Multiple independent Compose projects cannot coordinate through this lock.
 
