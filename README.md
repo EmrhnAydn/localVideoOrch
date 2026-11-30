@@ -1,6 +1,6 @@
 # Local Video Orchestrator
 
-This public fork of [VideoTurko](https://github.com/alexturkey/VideoTurko) adds a lightweight job queue, native Windows worker, and Docker services for laptops with 16 GB of RAM and 4 GB of VRAM. On an RTX 3050 Ti Laptop GPU, the native worker generated a 39-frame, 640×384 video with audio in six minutes and passed the upstream quality gate. See the [benchmark record](docs/benchmark.md) for inputs and memory measurements.
+This public fork of [VideoTurko](https://github.com/alexturkey/VideoTurko) adds a lightweight job queue, native Windows worker, and Docker services for laptops with 16 GB of RAM and 4 GB of VRAM. On an RTX 3050 Ti Laptop GPU, the native worker generated a 39-frame, 640×384 video with audio in six minutes and passed the upstream quality gate. The patched Docker GPU worker passed the same 39-frame render in 23 minutes 25 seconds. See the [benchmark record](docs/benchmark.md) for inputs and memory measurements.
 
 The control CLI submits jobs to SQLite. A separate worker invokes the pinned VideoTurko wrapper for planning or rendering. Run `tools/prepare.py` to fetch the original scripts and patches under `vendor/VideoTurko/`. The upstream command-line tools and translations are available in that checkout.
 
@@ -52,12 +52,12 @@ Status moves from queued to running to planned. Run status again if the worker i
 
 ## GPU rendering
 
-The four external model files total 29.31 GiB. Review the [upstream model license information](https://github.com/alexturkey/VideoTurko/blob/79c024fc076ac1babee8a9277052515809e501d6/docs/LISANS_UYARISI.md) before obtaining or using the weights. Place the verified files in models/ or set MODEL_DIR to an existing directory. For a licensed local installation the upstream helper can fetch and verify the files against its pinned manifest.
+The four external model files total 29.31 GiB. Review the [upstream model license information](https://github.com/alexturkey/VideoTurko/blob/79c024fc076ac1babee8a9277052515809e501d6/docs/LISANS_UYARISI.md) before obtaining or using the weights. On a fresh Windows installation, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File vendor/VideoTurko/scripts/kur.ps1 -Adim model` and follow its license prompt. The example below mounts the resulting native model directory read-only into Docker. If your verified weights are elsewhere, set `MODEL_DIR` to that folder instead.
 
 ```powershell
-python vendor/VideoTurko/scripts/modelleri_indir.py --model-dir models --dogrula
+$env:MODEL_DIR = (Resolve-Path vendor/VideoTurko/model).Path
 docker compose -f compose.yaml -f compose.gpu.yaml up -d --build worker
-$job = (docker compose run --rm control submit "A red train crosses a stone bridge." --mode render --frames 56 | ConvertFrom-Json).id
+$job = (docker compose run --rm control submit "A sailboat crosses a calm lake." --mode render --frames 39 | ConvertFrom-Json).id
 docker compose run --rm control status $job
 ```
 
