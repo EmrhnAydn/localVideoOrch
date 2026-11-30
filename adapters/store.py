@@ -50,6 +50,17 @@ class Store:
                               (id,)).fetchone()
         return dict(row) if row else None
 
+    def recent(self, limit: int):
+        rows = self.db.execute("""SELECT id,mode,status,prompt,frames,seed,detail
+                                  FROM jobs ORDER BY rowid DESC LIMIT ?""", (limit,))
+        return [dict(row) for row in rows]
+
+    def cancel(self, id: str):
+        with self.db:
+            self.db.execute("""UPDATE jobs SET status='cancelled'
+                               WHERE id=? AND status='queued'""", (id,))
+            return self.status(id)
+
 
 def state_root():
     default = Path(__file__).resolve().parents[1] / ".state" if os.name == "nt" else Path("/state")

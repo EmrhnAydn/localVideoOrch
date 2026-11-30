@@ -30,6 +30,29 @@ To install just the native engine after preparing the upstream checkout, run `po
 
 Native jobs use .state/ for SQLite and locks. Docker uses its own named volume. Run one render backend at a time on the physical GPU. Both backends share the same job model, preserve the upstream quality gate and write per-job artifacts. The four model files still require 29.31 GiB of SSD storage. Shortening the clip reduces temporal work while retaining the same model weights.
 
+### Find, wait for, or cancel a job
+
+For a first native render after installation, use the following commands in PowerShell. The one-shot worker processes the oldest queued render, so start this example with an empty render queue.
+
+```powershell
+$python = ".\.venv\Scripts\python.exe"
+$job = (& $python -m services.control submit "A sailboat crosses a calm lake." --mode render | ConvertFrom-Json).id
+if ($LASTEXITCODE -ne 0) { throw "Render submission failed" }
+& $python -m services.worker --mode render --once
+$result = & $python -m services.control wait $job --timeout 0 | ConvertFrom-Json
+if ($result.status -eq "completed") { Invoke-Item -LiteralPath $result.detail } else { $result }
+```
+
+Run these commands in the same environment used for submission. For Docker jobs, replace `& $python -m services.control` with `docker compose run --rm control`.
+
+```powershell
+& $python -m services.control list --limit 10
+& $python -m services.control wait $job --timeout 600
+& $python -m services.control cancel $job
+```
+
+`list` returns recent submissions newest first, including prompts and IDs. Use `wait` while a worker is processing the queue. It prints the final record and exits with 0 for planned or completed, 1 for failed, cancelled or unknown, and 2 if the timeout expires. Omit the timeout to wait indefinitely. A timeout leaves the job in the queue or with its worker. Use `cancel` while a job is queued. Its response shows the resulting status, and exit code 1 means the job was missing or had already started or finished.
+
 ## Docker planner
 
 Use Linux containers in Docker Desktop. On a fresh clone, fetch the pinned dependency with Git and Python 3.10+ first.

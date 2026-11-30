@@ -45,3 +45,14 @@ class Lifecycle(unittest.TestCase):
     def test_invalid_frame_count(self):
         with self.assertRaises(ValueError):
             Request("A train moves", frames=57)
+
+    def test_cancel_preserves_claim_and_history(self):
+        first = self.store.submit(Request("Clouds move"), "plan")
+        second = self.store.submit(Request("Waves break"), "plan")
+        self.assertEqual(self.store.cancel(first)["status"], "cancelled")
+        self.assertEqual(self.store.claim("plan").id, second)
+        self.assertEqual(self.store.cancel(second)["status"], "running")
+        self.assertIsNone(self.store.claim("plan"))
+        self.assertEqual([row["id"] for row in self.store.recent(1)], [second])
+        self.assertEqual(self.store.recent(2)[1]["status"], "cancelled")
+        self.assertIsNone(self.store.cancel("unknown"))
