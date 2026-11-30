@@ -11,6 +11,8 @@ A command process submits work and exits. The native Windows Lite worker claims 
 
 ## Clean Architecture review
 
+The browser calls the studio HTTP service. The studio writes validated requests through the same store as the CLI, and the independent worker consumes the queue. Each HTTP request gets its own short-lived database connection. The browser has no database or engine access. The studio uses a read-only artifact mount in Compose to deliver per-job logs and completed media. Its static client and API share one origin so the laptop needs only the studio and worker processes.
+
 Follow one job from submission to completion. The control CLI constructs a validated Request and saves it. The worker selects a concrete queue and engine. The process_next use case claims the job, calls the engine and records the outcome through two small interfaces. This keeps GPU flags, subprocesses and SQLite transactions outside the execution policy.
 
 | Boundary | Code | What may change independently |

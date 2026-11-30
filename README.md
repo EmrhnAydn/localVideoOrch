@@ -6,6 +6,20 @@ The control CLI submits jobs to SQLite. A separate worker invokes the pinned Vid
 
 Read the [engineering review](docs/upstream-review.md) for bottlenecks and machine observations, the [architecture](docs/architecture.md) for directory ownership and lifecycle, and the [benchmark protocol](docs/benchmark.md) for the first real GPU runs.
 
+## Browser studio
+
+After the native environment setup below, start the studio from the project root:
+
+```powershell
+.\.venv\Scripts\python.exe -m services.web
+```
+
+Open [Frame Studio](http://localhost:8765). Enter a scene, select **Plan** or **Render video**, then queue the job. In another terminal, run `.\.venv\Scripts\python.exe -m services.worker --mode plan` to continuously process plans. For an installed native renderer, use `.\.venv\Scripts\python.exe -m services.worker --mode render --once` for one queued render. Jobs remain queued until a matching worker runs.
+
+The studio refreshes the latest 100 submissions every three seconds. Filter active or finished jobs, cancel a queued job, inspect worker logs, or download a completed AVI for playback. The header image is a frame from the verified native sailboat render.
+
+For a Docker planner, run `docker compose up -d --build studio worker` after preparing the upstream checkout. For the Docker renderer, set `MODEL_DIR` as described below and use both Compose files when starting those services. The studio uses its deployment's queue and artifact directory. Compose publishes the single-user interface on loopback.
+
 ## Laptop Lite on Windows
 
 Track delivered work and remaining experiments in the [development plan](docs/development-plan.md).

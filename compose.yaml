@@ -1,4 +1,14 @@
 services:
+  studio:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: studio
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - state:/state
+      - ./artifacts:/artifacts:ro
   control:
     build:
       context: .

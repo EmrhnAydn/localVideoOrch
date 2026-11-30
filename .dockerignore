@@ -2,6 +2,7 @@
 !core/*.py
 !adapters/*.py
 !services/*.py
+!services/studio/**
 !vendor/VideoTurko/LICENSE
 !vendor/VideoTurko/NOTICE
 !vendor/VideoTurko/scripts/uret.sh
