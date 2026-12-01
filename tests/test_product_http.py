@@ -245,6 +245,38 @@ class ProductHTTP(unittest.TestCase):
             self.assertEqual(self.call("/api/cli-token", fresh, {})[0], 201)
             self.assertEqual(self.call("/api/invitations", fresh, {"email": "m@example.test"})[0], 201)
 
+    def test_two_member_pilot_sign_out_and_suspension(self):
+        admin = self.login("admin")
+        members = {}
+        for name in ("alice", "bob"):
+            status, invitation, _ = self.call("/api/invitations", admin, {"email": name + "@example.test"})
+            self.assertEqual(status, 201)
+            members[name] = self.login(name, "?" + invitation["url"].split("?")[1])
+        alice, bob = members["alice"], members["bob"]
+        paths = {}
+        for name in members:
+            status, job, _ = self.call("/api/jobs", members[name], {"mode": "plan", "prompt": name + " pilot"})
+            self.assertEqual(status, 201)
+            paths[name] = "/api/jobs/" + job["id"]
+        for owner, other in (("alice", "bob"), ("bob", "alice")):
+            self.assertEqual(self.call(paths[owner], members[owner])[0], 200)
+            self.assertEqual(self.call(paths[other], members[owner])[0], 404)
+            self.assertEqual(self.call("/api/chats?q=" + other, members[owner])[1], [])
+        status, credential, _ = self.call("/api/cli-token", alice, {})
+        self.assertEqual(status, 201)
+        bearer = {"Authorization": "Bearer " + credential["token"]}
+        self.assertEqual(self.call("/auth/logout", alice, {})[0], 200)
+        self.assertEqual(self.call(paths["alice"], alice)[0], 401)
+        self.assertEqual(self.call(paths["alice"], headers=bearer)[0], 200)
+        alice = self.login("alice")
+        account = next(entry for entry in self.identity.accounts() if entry["email"] == "alice@example.test")
+        self.operator_command("suspend", account["id"])
+        self.assertEqual(self.call(paths["alice"], alice)[0], 401)
+        self.assertEqual(self.call(paths["alice"], headers=bearer)[0], 401)
+        status, _, headers = self.login_callback("alice")
+        self.assertEqual((status, headers["Location"]), (303, "/?signin=failed"))
+        self.assertEqual(self.call(paths["bob"], bob)[0], 200)
+
     def test_private_range_and_removal(self):
         who = self.login("admin")
         with patch.dict("os.environ", {"FRAME_STUDIO_RENDER_PEAK_BYTES": "invalid"}):

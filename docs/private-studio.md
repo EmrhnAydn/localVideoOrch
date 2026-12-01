@@ -85,6 +85,37 @@ Open the HTTPS origin, sign in with the configured administrator account and cre
 
 For rendering, set `FRAME_STUDIO_RENDER_PEAK_BYTES` and `FRAME_STUDIO_DISK_RESERVE_BYTES` in the **Studio** environment to positive byte counts based on measured peak temporary storage and the free disk space the operator wants to preserve. Restart Studio after changing them, then launch the worker with `--product --mode render`. Studio explains how to submit a plan when render storage budgets are unset. An admitted render waits if available space falls below the configured reserve. Model storage (29.31 GiB), the physical 4 GiB of GPU memory, and host RAM are separate budgets. Check actual host memory before enabling a profile and run one render backend per physical GPU. Keep other native and Docker installations off that GPU while it is in use.
 
+## Private pilot acceptance
+
+Use an isolated pilot installation with one administrator, two invited test members and an unrelated standard Windows account. Keep a dated pass or fail record for each row, including the deployment revision. Keep invitation links, credentials and private prompts out of that record.
+
+| Check | Expected result |
+| --- | --- |
+| HTTPS and anonymous access | Run the HTTPS probe below from a member workstation. The configured origin passes certificate and hostname validation, the anonymous session identifies Private Studio, and the jobs API returns HTTP 401. |
+| Provider and invitation | Sign in as administrator with the configured phishing-resistant policy. Invite the two test members and redeem each link with its intended verified address and member MFA. An uninvited account or a mismatched address is denied. Provider policy blocks sign-in without the required assurance. |
+| Workspace isolation | Each member submits a different synthetic plan and reaches **Plan ready**. Swap job URLs and search for the other member's prompt. Neither member can open the other's job or find its chat. |
+| Sign-out and suspension | Sign out one member and confirm a previously opened job returns to sign-in. Sign in again and create a test CLI credential. Suspend the member by their local account ID while their session is active. Confirm the old browser session and CLI credential are refused, fresh sign-in is denied, and the other member still has access. |
+| Windows isolation | Verify the worker completed a plan under its own service identity. Confirm the paths below point to existing files and the broker is running. Then run the ACL probe as the unrelated standard user. All results must be `denied`. An absent file, stopped pipe or timeout is reported as `unverified` and fails the check. |
+
+From the project root on the member workstation, use the exact origin you provisioned. Add `--ca-bundle C:\path\to\org-root.pem` if the organization supplies a separate PEM trust bundle.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.check_private_pilot https https://studio.example.com
+```
+
+On the Studio host, run this command as the unrelated standard Windows account from a location where that account has read and execute access to the probe and its Python dependencies. Replace the example paths with the deployment's actual paths, including an existing `worker.log` from a synthetic pilot job. The probe opens files and the pipe without reading secrets or submitting work.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.check_private_pilot windows-acl `
+    --identity-db C:\FrameStudio\identity\identity.sqlite `
+    --queue-db C:\FrameStudio\state\jobs.sqlite `
+    --worker-key C:\FrameStudio\broker\worker.key `
+    --artifact C:\FrameStudio\artifacts\PILOT_JOB_ID\worker.log `
+    --pipe '\\.\pipe\FrameStudioJobs'
+```
+
+The probes report JSON and exit nonzero on failure. CI exercises the HTTPS probe with a generated certificate and the two-member application flow with a stub provider. Complete the table against the actual provider and host before admitting pilot members.
+
 ## Everyday use
 
 - **Account & security** shows browser sessions and CLI credentials. Revoke a specific entry or choose **Sign out everywhere**. Accepted jobs continue after sign-out. A download that has already reached a member's device remains there. The provider controls account recovery and its own single-sign-on session.

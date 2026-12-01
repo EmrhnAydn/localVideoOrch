@@ -82,8 +82,8 @@ jobs:
           "${compose[@]}" up --build --wait --wait-timeout 90
           tls=(curl --silent --show-error --noproxy '*' --cacert "$STUDIO_TLS_CERT_FILE" --resolve "$STUDIO_TLS_HOST:443:127.0.0.1")
           "${tls[@]}" --fail "https://$STUDIO_TLS_HOST/" >/dev/null
-          code=$("${tls[@]}" --output /dev/null --write-out '%{http_code}' "https://$STUDIO_TLS_HOST/api/jobs")
-          test "$code" = 401
+          echo "127.0.0.1 $STUDIO_TLS_HOST" | sudo tee -a /etc/hosts >/dev/null
+          python -m tools.check_private_pilot https "https://$STUDIO_TLS_HOST" --ca-bundle "$STUDIO_TLS_CERT_FILE"
           "${compose[@]}" exec -T worker python -c "from pathlib import Path; import os; assert os.getuid()==10002; assert not Path('/state/jobs.sqlite').exists() and not Path('/identity/identity.sqlite').exists()"
           "${compose[@]}" exec -T studio python - <<'PY'
           from pathlib import Path
