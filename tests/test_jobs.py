@@ -46,6 +46,19 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaises(ValueError):
             Request("A train moves", frames=57)
 
+    def test_chat_history_search_and_shared_job_identity(self):
+        video = self.store.submit(Request("A boat sails"), "render")
+        chat = self.store.submit(Request("Harbour shots"), "plan")
+        followup = self.store.submit(Request("Evening light"), "plan", chat)
+        self.store.share(video, chat)
+        self.store.share(video, chat)
+        self.assertEqual([row["id"] for row in self.store.chat_jobs(chat)], [chat, followup, video])
+        self.assertEqual(self.store.original_chat(video), video)
+        self.assertEqual(self.store.chats("evening")[0]["title"], "Harbour shots")
+        with self.assertRaises(ValueError):
+            self.store.submit(Request("Missing chat"), "render", "missing")
+        self.assertEqual(len(self.store.recent(10)), 3)
+
     def test_cancel_preserves_claim_and_history(self):
         first = self.store.submit(Request("Clouds move"), "plan")
         second = self.store.submit(Request("Waves break"), "plan")

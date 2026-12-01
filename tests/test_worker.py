@@ -7,9 +7,20 @@ from pathlib import Path
 
 from adapters.store import Store
 from core.domain import Request
+from adapters.worker_lock import worker_slot
+from services.studio_workers import StudioWorkers
 
 
 class OneShotWorker(unittest.TestCase):
+    def test_studio_observes_worker_ownership_for_each_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workers = StudioWorkers(root, root / "artifacts", managed=False)
+            with worker_slot(root, "render") as acquired:
+                self.assertTrue(acquired)
+                self.assertEqual(workers.snapshot(), {"plan": False, "render": True, "managed": False})
+            self.assertFalse(workers.active("render"))
+
     def test_empty_queue_and_recovery_preserve_other_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

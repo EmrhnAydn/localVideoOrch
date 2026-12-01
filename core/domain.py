@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 
 DEFAULT_FRAMES = 39
+LAPTOP_SINGLE_STAGE_MAX_FRAMES = 39
 
 
 @dataclass(frozen=True)
@@ -23,3 +24,4 @@ class Request:
 class Job:
     id: str
     request: Request
+    claim_token: str | None = None

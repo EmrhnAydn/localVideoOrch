@@ -1,0 +1,111 @@
+name: frame-studio-product
+
+x-isolation: &isolation
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+
+services:
+  proxy:
+    <<: *isolation
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10003:10003"
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    environment:
+      STUDIO_TLS_HOST: ${STUDIO_TLS_HOST:?Set the public HTTPS hostname}
+    ports:
+      - "${STUDIO_LISTEN_IP:-127.0.0.1}:443:8443"
+    volumes:
+      - ./deploy/Caddyfile.product:/etc/caddy/Caddyfile:ro
+    secrets: [tls_cert, tls_key]
+    tmpfs:
+      - /data:uid=10003,gid=10003,mode=0700,size=16m
+      - /config:uid=10003,gid=10003,mode=0700,size=4m
+      - /tmp:uid=10003,gid=10003,mode=0700,size=8m
+    pids_limit: 64
+    mem_limit: 192m
+
+  studio:
+    <<: *isolation
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: product-studio
+    network_mode: service:proxy
+    environment:
+      STUDIO_ORIGIN: https://${STUDIO_TLS_HOST:?Set the public HTTPS hostname}
+      STUDIO_OIDC_ISSUER: ${STUDIO_OIDC_ISSUER:?Configure the OIDC issuer}
+      STUDIO_OIDC_CLIENT_ID: ${STUDIO_OIDC_CLIENT_ID:?Configure the OIDC client}
+      STUDIO_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_secret
+      STUDIO_OIDC_ADMIN_SUBJECT: ${STUDIO_OIDC_ADMIN_SUBJECT:?Configure the initial administrator subject}
+      STUDIO_OIDC_MEMBER_ACR: ${STUDIO_OIDC_MEMBER_ACR:?Configure member MFA assurance}
+      STUDIO_OIDC_ADMIN_ACR: ${STUDIO_OIDC_ADMIN_ACR:?Configure administrator MFA assurance}
+      STUDIO_IDENTITY_DIR: /identity
+      STATE_DIR: /state
+      ARTIFACT_DIR: /artifacts
+      STUDIO_WORKER_SOCKET: /broker/studio.sock
+      STUDIO_WORKER_KEY: /run/secrets/worker_key
+      FRAME_STUDIO_RENDER_PEAK_BYTES: ${FRAME_STUDIO_RENDER_PEAK_BYTES:-0}
+      FRAME_STUDIO_DISK_RESERVE_BYTES: ${FRAME_STUDIO_DISK_RESERVE_BYTES:-0}
+      FRAME_STUDIO_QUEUE_LIMIT: ${FRAME_STUDIO_QUEUE_LIMIT:-64}
+    volumes:
+      - identity:/identity
+      - state:/state
+      - broker:/broker
+      - artifacts:/artifacts
+    secrets: [worker_key, oidc_secret]
+    tmpfs:
+      - /tmp:uid=10001,gid=10002,mode=0700,size=32m
+    pids_limit: 128
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1',8765),timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *isolation
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: product-planner
+    command: [--mode, plan]
+    depends_on:
+      studio:
+        condition: service_healthy
+    network_mode: none
+    environment:
+      STUDIO_WORKER_SOCKET: /broker/studio.sock
+      STUDIO_WORKER_KEY: /run/secrets/worker_key
+      STUDIO_WORKER_LOCK_DIR: /worker-locks
+      ARTIFACT_DIR: /artifacts
+    secrets: [worker_key]
+    volumes:
+      - broker:/broker:ro
+      - artifacts:/artifacts
+      - worker-locks:/worker-locks
+    tmpfs:
+      - /tmp:uid=10002,gid=10002,mode=0700,size=64m
+    pids_limit: 128
+    mem_limit: 512m
+
+volumes:
+  identity: {}
+  state: {}
+  artifacts: {}
+  broker: {}
+  worker-locks:
+    name: frame-studio-physical-gpu-locks
+
+secrets:
+  worker_key:
+    file: ${STUDIO_WORKER_KEY:?Set the path to the 32-byte worker key}
+  oidc_secret:
+    file: ${STUDIO_OIDC_CLIENT_SECRET_FILE:?Set the path to the client secret}
+  tls_cert:
+    file: ${STUDIO_TLS_CERT_FILE:?Set the path to the TLS certificate chain}
+  tls_key:
+    file: ${STUDIO_TLS_KEY_FILE:?Set the path to the TLS private key}

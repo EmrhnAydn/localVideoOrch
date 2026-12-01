@@ -49,4 +49,4 @@ The control CLI can cancel a queued submission. Cancellation and claim both cond
 
 ## First release boundary
 
-Text-to-video at 640x384 is the first vertical slice. The upstream worker owns frame scheduling, the optional latent handoff and validation. Adding image-to-video requires a typed input artifact, immutable image identity and the upstream frame limits. Network submission can later wrap the existing request and queue ports. A Rust control service is worth evaluating if queue or request processing becomes a measured bottleneck.
+Text-to-video at 640x384 is the first vertical slice. The native adapter selects the installed engine and requests two-stage generation for longer clips on the Ampere laptop profile. The upstream wrapper schedules both stages, transfers the latent and validates the result. Adding image-to-video requires a typed input artifact, immutable image identity and the upstream frame limits. Network submission can later wrap the existing request and queue ports. A Rust control service is worth evaluating if queue or request processing becomes a measured bottleneck.

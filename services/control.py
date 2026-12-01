@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import time
 
 from adapters.store import Store, state_root
@@ -8,7 +9,11 @@ from core.domain import DEFAULT_FRAMES, Request
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--studio", default=os.environ.get("STUDIO_API_ORIGIN"),
+                        help="Connect to your private Studio HTTPS address")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("login", help="Save a Studio credential in the OS credential store")
+    commands.add_parser("logout", help="Revoke this CLI credential")
     submit = commands.add_parser("submit")
     submit.add_argument("prompt")
     submit.add_argument("--mode", choices=["plan", "render"], default="plan")
@@ -27,7 +32,17 @@ def main():
         parser.error("--limit must be between 1 and 1000")
     if args.command == "wait" and args.timeout is not None and args.timeout < 0:
         parser.error("--timeout must be nonnegative")
-    store = Store(state_root())
+    if args.studio:
+        from services.product_client import ProductClient
+        store = ProductClient(args.studio)
+        if args.command in ("login", "logout"):
+            getattr(store, args.command)()
+            print(json.dumps({"status": "connected" if args.command == "login" else "signed out"}))
+            return 0
+    else:
+        if args.command in ("login", "logout"):
+            parser.error("Specify --studio https://your-studio before the command")
+        store = Store(state_root())
     if args.command == "submit":
         try:
             request = Request(args.prompt, args.frames, args.seed)
@@ -59,4 +74,8 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(json.dumps({"error": str(exc)}))
+        raise SystemExit(1)

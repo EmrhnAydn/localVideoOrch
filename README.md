@@ -8,15 +8,23 @@ Read the [engineering review](docs/upstream-review.md) for bottlenecks and machi
 
 ## Browser studio
 
+For a shared local installation, use Private Studio. Review the findings and deployment checks in the [local security assessment](docs/product-security.md#local-deployment-assessment-2026-12-02).
+
+For private workspaces with sign-in, member invitations, account settings and authenticated CLI access, follow the [private Studio deployment guide](docs/private-studio.md). The local startup below opens the offline, single-user Studio.
+
 After the native environment setup below, start the studio from the project root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m services.web
 ```
 
-Open [Frame Studio](http://localhost:8765). Enter a scene, select **Plan** or **Render video**, then queue the job. In another terminal, run `.\.venv\Scripts\python.exe -m services.worker --mode plan` to continuously process plans. For an installed native renderer, use `.\.venv\Scripts\python.exe -m services.worker --mode render --once` for one queued render. Jobs remain queued until a matching worker runs.
+Open [Frame Studio](http://localhost:8765). In the prompt toolbar, choose **Render video** to generate a clip or **Plan only** to inspect the proposed engine settings. The frame picker shows the estimated clip length at 24 fps. Use **More options** to set the seed or insert the sample prompt, then use the up arrow to submit. Results appear below the prompt. Each submission goes into the matching queue. On Windows the studio starts a one-shot worker for pending work, including jobs waiting when it opens. The worker releases the model and exits after each job. Pass `--external-workers` to manage workers separately. Docker uses the worker service.
 
-The studio refreshes the latest 100 submissions every three seconds. Filter active or finished jobs, cancel a queued job, inspect worker logs, or download a completed AVI for playback. The header image is a frame from the verified native sailboat render.
+Choose **New chat** and submit a prompt to save a conversation. Later submissions stay in that chat. Open its entry in the sidebar to follow engine progress and play its results. **Search chats** searches all prompts. **Share to chat** adds a video to another conversation without queuing another render. Older submissions appear as individual chats. Completed clips with browser previews have playback controls and an original AVI download. When an otherwise readable render fails the quality gate, a separately labeled review preview can be inspected on its failed job. Select **Frame Studio** to return to the sailboat welcome screen.
+
+Browser playback uses FFmpeg on the studio's PATH. The Docker studio includes it. The studio converts a job's original video and audio to an MP4 on first access and caches it in the state directory under `previews/`.
+
+The studio refreshes the selected conversation every three seconds. Filter active or finished jobs, cancel a queued job, inspect worker logs, or download a completed AVI for playback. The playground opens with a muted loop of the verified native sailboat render. Pause the sample or reuse its scene prompt in the workspace. The sample starts paused when reduced motion is enabled.
 
 For a Docker planner, run `docker compose up -d --build studio worker` after preparing the upstream checkout. For the Docker renderer, set `MODEL_DIR` as described below and use both Compose files when starting those services. The studio uses its deployment's queue and artifact directory. Compose publishes the single-user interface on loopback.
 
@@ -40,7 +48,15 @@ Get-Content "artifacts/$job/worker.log"
 
 On a fresh checkout, create the environment with `py -3 -m venv .venv`, run `.\.venv\Scripts\python.exe tools/prepare.py`, then install the pinned gate packages with `.\.venv\Scripts\python.exe -m pip install --no-cache-dir --require-hashes -r vendor/VideoTurko/scripts/kapi-gereksinim-windows.txt`. Planning only requires Python 3.10+ and the upstream scripts.
 
-To install just the native engine after preparing the upstream checkout, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File vendor/VideoTurko/scripts/kur.ps1 -Adim motor`. This downloads and verifies the engine and its runtime. The installer selects the stock CUDA engine on this Ampere laptop and saves the selection under the vendor checkout. An existing Windows VideoTurko installation also works. Set `VT_ROOT` to its installation directory so the wrapper can read the installed engine selection, and `VT_MODEL_DIR` to the folder with the verified model files. Provide ffprobe on PATH or beside sd-cli.exe. The upstream gate uses the installation's Python environment if present, or the worker's Python executable. `VT_PYTHON` explicitly selects a gate interpreter. Submit with `--mode render`, then run `& $python -m services.worker --mode render --once`. Check the submitted job's status for the accepted AVI or failure detail. Each invocation processes the oldest queued job of the chosen mode. An empty queue exits immediately.
+To install or upgrade the native engine on the 4 GiB RTX 3050 Ti Laptop GPU, run this after preparing the upstream checkout.
+
+```powershell
+.\.venv\Scripts\python.exe tools/install_ampere_engine.py
+```
+
+The installer pairs VideoTurko's v0.1.4 patched video engine with the Windows CUDA backend from its matching stable-diffusion.cpp revision. It verifies the downloads, checks that the engine can see CUDA0, and saves the selection for the studio and CLI. It reuses your installed models. On this laptop the worker uses one stage at 39 frames. For 56 through 209 frames it runs diffusion and decoding in separate processes, groups attention heads, and splits the video decoder's work to fit the 4 GiB card.
+
+An existing Windows VideoTurko installation also works. Set `VT_ROOT` to its installation directory so the wrapper can read the installed engine selection, and `VT_MODEL_DIR` to the folder with the verified model files. Provide ffprobe on PATH or beside sd-cli.exe. The upstream gate uses the installation's Python environment if present, or the worker's Python executable. `VT_PYTHON` explicitly selects a gate interpreter. Submit with `--mode render`, then run `& $python -m services.worker --mode render --once`. Check the submitted job's status for the accepted AVI or failure detail. Each invocation processes the oldest queued job of the chosen mode. An empty queue exits immediately.
 
 Native jobs use .state/ for SQLite and locks. Docker uses its own named volume. Run one render backend at a time on the physical GPU. Both backends share the same job model, preserve the upstream quality gate and write per-job artifacts. The four model files still require 29.31 GiB of SSD storage. Shortening the clip reduces temporal work while retaining the same model weights.
 
@@ -110,4 +126,4 @@ docker compose --profile cli config --quiet
 docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
 ```
 
-Use the planner example for a smoke test across the real service boundary. To exercise a two-stage Docker plan, add `--frames 209` to submit. The native stock CUDA engine uses one stage at this length. A successful real render additionally requires the audio/video checks and the upstream quality gate.
+Use the planner example for a smoke test across the real service boundary. To exercise a two-stage Docker plan, add `--frames 209` to submit. The patched Windows engine also plans two stages at this length. A successful real render additionally requires the audio/video checks and the upstream quality gate.

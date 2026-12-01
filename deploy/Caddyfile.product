@@ -1,0 +1,31 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	log {
+		exclude http.log.error
+	}
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 15s
+			write 5m
+			idle 60s
+		}
+		max_header_size 32KB
+	}
+}
+
+https://{$STUDIO_TLS_HOST}:8443 {
+	tls /run/secrets/tls_cert /run/secrets/tls_key
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:8765 {
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -Forwarded
+		header_up -X-Forwarded-Host
+		header_up -X-Forwarded-Proto
+	}
+}

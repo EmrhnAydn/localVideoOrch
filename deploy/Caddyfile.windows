@@ -1,0 +1,30 @@
+{
+	admin off
+	log {
+		exclude http.log.access http.log.error
+	}
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 20s
+			idle 60s
+		}
+		max_header_size 16KB
+	}
+}
+
+{$STUDIO_ORIGIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	header Referrer-Policy "no-referrer"
+	reverse_proxy 127.0.0.1:8765 {
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -Forwarded
+		header_up -X-Forwarded-For
+		header_up -X-Forwarded-Host
+		header_up -X-Forwarded-Proto
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 135s
+		}
+	}
+}

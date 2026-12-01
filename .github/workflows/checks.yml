@@ -10,6 +10,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+      - run: python -m pip install -r requirements-product.txt
       - run: python -m unittest discover -s tests -v
       - run: docker compose --profile cli config --quiet
       - run: docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
@@ -32,3 +33,58 @@ jobs:
           test ! -e "$output/vendor/VideoTurko/engine"
           test ! -e "$output/vendor/VideoTurko/model"
           test ! -e "$output/models"
+  product-planner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STUDIO_TLS_HOST: studio.example.test
+      STUDIO_OIDC_ISSUER: https://id.example.test
+      STUDIO_OIDC_CLIENT_ID: ci-client
+      STUDIO_OIDC_ADMIN_SUBJECT: ci-admin
+      STUDIO_OIDC_MEMBER_ACR: ci-mfa
+      STUDIO_OIDC_ADMIN_ACR: ci-passkey
+      FRAME_STUDIO_RENDER_PEAK_BYTES: "1048576"
+      FRAME_STUDIO_DISK_RESERVE_BYTES: "1048576"
+      STUDIO_RENDER_RAM_LIMIT: 12g
+      MODEL_DIR: ./models
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tools/prepare.py
+      - name: Build the private planner and check HTTPS and broker isolation
+        shell: bash
+        run: |
+          set -eu
+          private=$(mktemp -d)
+          export STUDIO_WORKER_KEY="$private/worker.key"
+          export STUDIO_OIDC_CLIENT_SECRET_FILE="$private/oidc"
+          export STUDIO_TLS_KEY_FILE="$private/key.pem"
+          export STUDIO_TLS_CERT_FILE="$private/cert.pem"
+          openssl rand -out "$STUDIO_WORKER_KEY" 32
+          openssl rand -hex 32 > "$STUDIO_OIDC_CLIENT_SECRET_FILE"
+          openssl req -x509 -newkey rsa:2048 -days 1 -nodes -subj "/CN=$STUDIO_TLS_HOST" \
+            -addext "subjectAltName=DNS:$STUDIO_TLS_HOST" -keyout "$STUDIO_TLS_KEY_FILE" -out "$STUDIO_TLS_CERT_FILE"
+          # The parent directory is mode 0700. File-backed Compose secrets preserve host modes.
+          chmod 0444 "$private"/*
+          compose=(docker compose -f compose.product.yaml)
+          "${compose[@]}" -f compose.product.gpu.yaml config --quiet
+          "${compose[@]}" up --build --wait --wait-timeout 90
+          tls=(curl --silent --show-error --noproxy '*' --cacert "$STUDIO_TLS_CERT_FILE" --resolve "$STUDIO_TLS_HOST:443:127.0.0.1")
+          "${tls[@]}" --fail "https://$STUDIO_TLS_HOST/" >/dev/null
+          code=$("${tls[@]}" --output /dev/null --write-out '%{http_code}' "https://$STUDIO_TLS_HOST/api/jobs")
+          test "$code" = 401
+          "${compose[@]}" exec -T worker python -c "from pathlib import Path; import os; assert os.getuid()==10002; assert not Path('/state/jobs.sqlite').exists() and not Path('/identity/identity.sqlite').exists()"
+          "${compose[@]}" exec -T studio python - <<'PY'
+          from pathlib import Path
+          import time
+          from adapters.product_store import ProductStore
+          from core.domain import Request
+          store = ProductStore(Path("/state"), "ci-smoke")
+          job = store.submit(Request("A sailboat crosses a calm lake"), "plan")
+          for _ in range(90):
+              status = store.status(job)["status"]
+              if status not in ("queued", "running"):
+                  break
+              time.sleep(1)
+          assert status == "planned", status
+          store.db.close()
+          PY

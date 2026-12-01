@@ -64,3 +64,37 @@ The final CUDA 12.6.3 image built the complete pinned patch series for SM 86. Th
 The one-shot GPU worker completed job `fe181ab1a0d8477dac4017034d67c063` using the native baseline prompt, 39 frames, seed 42 and one stage. Wrapper time was 1,404.671 s (0.028 accepted frames/s), including 1,180.74 s for sampling, 92.68 s for video decode and 7.83 s for audio decode. The upstream gate measured noise 1.10 and mean flow 0.74. The independent ffprobe check decoded 39 frames at 640x384 and found audio. The output AVI had SHA-256 `ac1f9eaeb48d10dc3ac293c90d4b4fbf952e5b43fc878941844b9470897258e5`. Separate decoded video and audio hashes both differed from the native stock engine's output.
 
 A trace started after job launch collected 294 samples roughly five seconds apart. The observed maxima were 3,053 MiB of GPU memory and 59 °C. Windows available physical RAM reached 191 MiB and VM free swap reached 1,586 MiB of 2,048 MiB. The Docker VM had 7.63 GiB RAM. This single run establishes that the container can render the baseline. Differences in engine revision, cache state and file access prevent attributing the timing difference to Docker alone. Native Windows remains the measured faster deployment for this laptop.
+
+## Native 209-frame memory investigation on November 30, 2026
+
+The reported 640×384, seed-42 job `c3042fc3088b41b1a187464ca440fa68` failed during the first diffusion block. At that point the stock CUDA engine requested 5,127 MB of device memory and reported 2,959 MB available. The wrapper's tiling diagnostic also matches diffusion allocation errors. This job never reached the VAE.
+
+At upstream revision `79c024fc076ac1babee8a9277052515809e501d6`, the two-stage v0.1.0 Windows release (`sd-cli.exe` SHA-256 `c5cebe7888b55694dc8227b6a33844dbc2405ccc196cae38b5d41ca6dfcdb4cf`) still failed during diffusion. Job `8811c1e2a920463f88bcc196a7c69bfe` needed a 2,512 MB workspace and had 2,218 MB available. With the v0.1.4 speed pack, grouped attention at the default 0.05 GiB attention budget and 64 MiB chunks hit a CUDA allocation error (`0017fd99e00c46bb9cb3864f49338a79`). An experiment at 0.01 GiB and 16 MiB exceeded the graph node limit (`96bec77c3bc64985b243544457cd0998`).
+
+The next profile used a 0.025 GiB attention budget, 48 MiB chunks, host storage for eligible diffusion cut tensors of 1 MiB or larger and two extra graph cuts per video decoder block. The v0.1.4 executable SHA-256 was `c21ad8c2686b01d433349bb19dcd87d965a74ec38caf55b451b3093c112b4c3b`. The worker reused the installed four model files. Before the repair, the host reported about 6.8 GiB of available physical memory, 369.5 GiB of free storage and 4,096 MiB of total dedicated GPU memory. Real Windows dry runs covered all eleven frame options from 39 through 209.
+
+Job `f9bdd8ee5def4f25965f0171f049a98f` completed its first diffusion step in 1,163.41 s with the speed pack's original CUDA backend. Windows reported about 0.96 GiB of shared GPU memory during that step. The run was stopped during the second step because the projected runtime exceeded the wrapper deadline. A 3 GiB device budget with buffer reuse disabled failed in CUDA allocation in job `ab6fcc12c1b14624bade62edb6f1ab59`.
+
+### Native Ampere backend on December 1, 2026
+
+The installer keeps VideoTurko's v0.1.4 CLI, patched diffusion library, CPU backend and CUDA 12.8 runtime. It installs `ggml-cuda.dll` from the Windows CUDA 12 release for stable-diffusion.cpp commit `32d516c0197ed5ca31305b8575e14eb1451fad33`, which pins ggml commit `d803c238f67915fb825a9aa4df27b99356d51597`. The DLL SHA-256 is `26254d282942dc0c59546a6a083db430405a8b2ca8b9905624333df8eb2de843`. This replaces the release's Pascal CUDA kernels with the upstream CUDA backend. The four model files and the original quality gate are common to both installations.
+
+With this backend, job `27b6a3028ff54424a6cb9b3983db0482` reached diffusion segment 50 of 52 before its configured 3 GiB budget came up 9.91 MiB short. The card still reported 371.70 MiB free. At a 3.5 GiB budget, job `d29004232cc140fdb3af6c01712ab6d2` completed the first diffusion step in 93.00 s on the same prompt, seed and frame count.
+
+The retry completed in 755.625 s. The wrapper measured 619 s through the first-stage latent handoff. The second-stage engine reported 94.31 s for generation including decode. The upstream gate accepted 209 frames with noise 0.93 and mean flow 2.18. The worker independently decoded exactly 209 frames at 640×384 and detected audio. Peak sampled dedicated GPU usage was 3,671 MiB of 4,096 MiB at five-second intervals. Cache state and peak host RAM for this run are unknown. The AVI and both stages' raw logs are under `artifacts/d29004232cc140fdb3af6c01712ab6d2/runs/native/`.
+
+### Verification across the native frame picker
+
+All eleven options produced a 640×384 AVI that passed the upstream quality gate. The worker independently decoded the requested number of frames and found an audio stream in each accepted clip. All runs used seed 42. The prompts varied, so the times below describe individual runs. The isolated validation jobs and their logs are under `artifacts/frame-grid-20261201/`. The original 209-frame retry is recorded above.
+
+| Accepted frames | Scene | Wrapper seconds, in frame-count order |
+| --- | --- | --- |
+| 39, 56 | Sailboat | 166, 191 |
+| 73, 90 | Horse and rider | 221, 260 |
+| 107, 124 | Wolf | 391, 357 |
+| 141, 158, 175, 192 | Moving toy car | 404, 464, 521, 572 |
+| 209 | Original horse and rider prompt | 756 |
+
+A 158-frame toy-car run at the 3.5 GiB engine budget failed during a CUDA device copy. The same prompt and seed passed at 3.25 GiB. The worker uses that tested budget for 158, 175 and 192 frames. The 209-frame profile retains the 3.5 GiB budget used by the accepted retry.
+
+The gate also rejected separate sailboat and rider clips at 73 and 107 frames for noise and a wolf clip at 141 frames for insufficient motion. Each length passed with the next scene tested. The rejected runs and their diagnostics remain in the validation directory.

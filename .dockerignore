@@ -11,3 +11,4 @@
 !vendor/VideoTurko/scripts/doku_norm.py
 !vendor/VideoTurko/scripts/kapi-gereksinim-linux.txt
 !vendor/VideoTurko/patches/**
+!deploy/product-linux-requirements.txt

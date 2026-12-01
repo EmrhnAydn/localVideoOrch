@@ -1,0 +1,25 @@
+services:
+  renderer:
+    extends:
+      file: compose.product.yaml
+      service: worker
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.cuda
+      target: product-renderer
+    command: [--mode, render]
+    mem_limit: ${STUDIO_RENDER_RAM_LIMIT:?Set a measured worker RAM limit such as 12g}
+    volumes:
+      - type: bind
+        source: ${MODEL_DIR:?Set an existing verified model directory}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
