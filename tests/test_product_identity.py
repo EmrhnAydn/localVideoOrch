@@ -30,7 +30,7 @@ class IdentityTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.provider = TestProvider()
-        self.identity = Identity(Path(temp.name) / "identity", "https://studio.example.test", self.provider,
+        self.identity = Identity(Path(temp.name).resolve() / "identity", "https://studio.example.test", self.provider,
                                  "operator", "mfa", "phishing-resistant")
 
     def login(self, subject="operator", email="operator@example.test", acr="phishing-resistant",

@@ -27,8 +27,11 @@ class BrokerTransportTests(unittest.TestCase):
                 ProductStore.initialize(root)
                 broker = Broker(root, root / "artifacts")
                 def accept_three():
-                    for _ in range(3):
+                    for _ in range(2):
                         broker.dispatch(broker.listener.accept())
+                    # Finish the valid worker's queue operation before temporary storage is removed.
+                    broker.connections.acquire()
+                    broker.authenticate_and_process(broker.listener.accept())
                 thread = Thread(target=accept_three, daemon=True)
                 thread.start()
                 if os.name == "nt":

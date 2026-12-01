@@ -16,10 +16,11 @@ class Studio(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
         self.repository = partial(open_store, self.root)
         handler = partial(StudioHandler, repository=self.repository, artifacts=self.root)
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        server.daemon_threads = False
         thread = Thread(target=server.serve_forever)
         thread.start()
         self.addCleanup(server.server_close)
