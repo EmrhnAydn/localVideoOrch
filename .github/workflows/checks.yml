@@ -163,7 +163,9 @@ jobs:
           original=$(member_plan)
           "${compose[@]}" stop
           old_studio=$("${compose[@]}" ps -a -q studio)
-          old_image=$(docker inspect --format '{{.Image}}' "$old_studio")
+          docker image tag studio-release-studio:latest studio-rollback-studio:latest
+          docker image tag studio-release-worker:latest studio-rollback-worker:latest
+          old_image=studio-rollback-studio:latest
           (umask 077; docker run --rm --network none --user 0:0 --volumes-from "$old_studio":ro \
             --entrypoint tar "$old_image" -C / -cpf - identity state artifacts > "$private/snapshot.tar")
 
@@ -188,11 +190,11 @@ jobs:
           check_workspace upgraded
           "${upgrade[@]}" stop
 
-          "${rollback[@]}" create --build
+          "${rollback[@]}" create --no-build --pull never
           rollback_studio=$("${rollback[@]}" ps -a -q studio)
           docker run --rm -i --network none --user 0:0 --volumes-from "$rollback_studio" \
             --entrypoint tar "$old_image" -C / -xpf - < "$private/snapshot.tar"
-          "${rollback[@]}" up --wait --wait-timeout 90
+          "${rollback[@]}" up --no-build --pull never --wait --wait-timeout 90
           "${rollback[@]}" exec -T studio python -m services.identity_admin invalidate-credentials
           status=0
           "${probe[@]}" --timeout 3 > "$private/revoked.json" || status=$?
