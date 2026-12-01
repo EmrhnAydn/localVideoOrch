@@ -14,6 +14,8 @@ def main():
     commands.add_parser("invite", help="Create a one-time sign-in link").add_argument("email")
     commands.add_parser("audit", help="Read the last 100 security events")
     commands.add_parser("invalidate-credentials", help="Revoke all sessions, CLI credentials and invitations")
+    commands.add_parser("reapply-deletion", help="Queue a recorded member deletion after restore").add_argument(
+        "account_id")
     for command in ("suspend", "enable"):
         commands.add_parser(command).add_argument("account_id")
     args = parser.parse_args()
@@ -29,6 +31,9 @@ def main():
         elif args.command == "invalidate-credentials":
             identity.invalidate_credentials()
             result = {"credentials_revoked": True}
+        elif args.command == "reapply-deletion":
+            identity.reapply_deletion(args.account_id)
+            result = {"id": args.account_id, "deletion_queued": True}
         else:
             from adapters.store import ProductStore, state_root
 

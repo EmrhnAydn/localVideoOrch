@@ -1,10 +1,12 @@
 """Exercise private routes over HTTP with a real identity store and two accounts."""
-from contextlib import closing
+from contextlib import ExitStack, closing, redirect_stdout
 from functools import partial
 from http.client import HTTPConnection
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
@@ -13,7 +15,8 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from adapters.product_store import ProductStore
-from services.product_identity import Identity
+from services import identity_admin
+from services.product_identity import Identity, SecurityError
 from services.product_broker import Broker
 from services.product_health import check
 from services.studio_playback import PlaybackCache
@@ -44,15 +47,20 @@ class ProductHTTP(unittest.TestCase):
         self.provider = Issuer()
         self.origin = "https://studio.example.test"
         self.identity = Identity(self.root / "identity", self.origin, self.provider, "admin", "mfa", "passkey")
+        self.server_lifetime = ExitStack()
+        self.addCleanup(self.server_lifetime.close)
+        self.start_studio()
+
+    def start_studio(self):
         handler = partial(StudioHandler, repository=partial(open_store, self.queue),
                           artifacts=self.artifacts, identity=self.identity)
         server = StudioServer(("127.0.0.1", 0), handler)
         self.port = server.server_port
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(thread.join)
-        self.addCleanup(server.shutdown)
+        self.server_lifetime.callback(server.server_close)
+        self.server_lifetime.callback(thread.join)
+        self.server_lifetime.callback(server.shutdown)
 
     def call(self, path, who=None, payload=None, headers=None):
         default = {"Host": "studio.example.test"}
@@ -69,12 +77,14 @@ class ProductHTTP(unittest.TestCase):
                 data = json.loads(data)
             return response.status, data, response.headers
 
-    def login(self, name, invitation=""):
+    def login_callback(self, name, invitation=""):
         status, _, headers = self.call("/auth/login" + invitation)
         self.assertEqual((status, headers["Location"]), (303, self.provider.issuer + "/authorize"))
         tx = headers["Set-Cookie"].split(";")[0]
-        _, _, headers = self.call("/auth/callback?code=" + name + "&state=" + self.provider.state,
-                                  headers={"Cookie": tx})
+        return self.call("/auth/callback?code=" + name + "&state=" + self.provider.state, headers={"Cookie": tx})
+
+    def login(self, name, invitation=""):
+        _, _, headers = self.login_callback(name, invitation)
         self.assertEqual(headers["Location"], "/")
         cookie = headers.get_all("Set-Cookie")[-1]
         for flag in ("Secure", "HttpOnly", "Path=/", "SameSite=Lax"):
@@ -82,6 +92,94 @@ class ProductHTTP(unittest.TestCase):
         cookie = cookie.split(";")[0]
         _, session, _ = self.call("/api/session", headers={"Cookie": cookie})
         return cookie, session["csrf"]
+
+    def operator_command(self, *args):
+        with (
+            patch("sys.argv", ["identity_admin", *args]),
+            patch.dict(os.environ, STATE_DIR=str(self.queue)),
+            patch.object(Identity, "from_env", return_value=self.identity),
+            redirect_stdout(StringIO()) as output,
+        ):
+            identity_admin.main()
+        return json.loads(output.getvalue())
+
+    def test_recover_private_studio_from_matched_snapshot(self):
+        admin = self.login("admin")
+        token = self.call("/api/cli-token", admin, {})[1]["token"]
+        bearer = {"Authorization": "Bearer " + token}
+        members = {}
+        for name in ("suspended", "deleted"):
+            invitation = self.identity.invite(name + "@example.test")
+            members[name] = self.login(name, "?invite=" + invitation)
+        ids = {entry["email"].split("@")[0]: entry["id"] for entry in self.identity.accounts()}
+        queue = ProductStore.worker(self.queue, self.artifacts)
+        jobs = {}
+        with closing(queue.db):
+            for name, session in {"admin": admin, **members}.items():
+                job = self.call("/api/jobs", session, {"prompt": name, "mode": "plan"})[1]["id"]
+                claim = queue.claim("plan")
+                self.assertEqual(claim.id, job)
+                directory = self.artifacts / job
+                directory.mkdir()
+                (directory / "worker.log").write_bytes(name.encode())
+                self.assertTrue(queue.finish(job, "planned", "", claim.claim_token))
+                jobs[name] = "/api/jobs/" + job
+            queued = self.call("/api/jobs", members["suspended"], {"prompt": "Queued", "mode": "plan"})[1]["id"]
+        unused_invitation = self.identity.invite("unused@example.test")
+        self.assertEqual(self.call(jobs["admin"], headers=bearer)[0], 200)
+        self.server_lifetime.close()
+
+        snapshot = self.root / "snapshot"
+        snapshot.mkdir()
+        folders = (self.identity.path.parent, self.queue, self.artifacts)
+        for folder in folders:
+            shutil.copytree(folder, snapshot / folder.name)
+
+        self.start_studio()
+        self.operator_command("suspend", ids["suspended"])
+        self.assertEqual(self.call("/api/account/delete", members["deleted"], {"confirm": True})[0], 200)
+        self.assertIsNone(self.identity.account(ids["deleted"]))
+        self.server_lifetime.close()
+
+        restore_started = time.monotonic()
+        for folder in folders:
+            folder.rename(self.root / (folder.name + "-after-snapshot"))
+            shutil.copytree(snapshot / folder.name, folder)
+        self.assertTrue(self.identity.account(ids["suspended"])["enabled"])
+        self.assertTrue(self.identity.account(ids["deleted"])["enabled"])
+        self.assertEqual(self.operator_command("invalidate-credentials"), {"credentials_revoked": True})
+        self.assertFalse(self.operator_command("suspend", ids["suspended"])["enabled"])
+        with self.assertRaises(SecurityError):
+            self.identity.reapply_deletion(ids["admin"])
+        self.assertTrue(self.operator_command("reapply-deletion", ids["deleted"])["deletion_queued"])
+        address = r"\\.\pipe\recovery-" + uuid4().hex if os.name == "nt" else str(self.root / "recovery.sock")
+        key = self.root / "recovery.key"
+        key.write_bytes(os.urandom(32))
+        with patch.dict(os.environ, STUDIO_WORKER_SOCKET=address, STUDIO_WORKER_KEY=str(key), STUDIO_WORKER_SID=""):
+            broker = Broker(self.queue, self.artifacts)
+            with closing(broker.listener):
+                broker.maintenance_pass(self.identity)
+        self.assertIsNone(self.identity.account(ids["deleted"]))
+        self.assertFalse((self.artifacts / jobs["deleted"].split("/")[-1]).exists())
+        with closing(ProductStore(self.queue, ids["suspended"]).db) as db:
+            status = db.execute("SELECT status FROM product_jobs WHERE id=?", (queued,)).fetchone()
+            self.assertEqual(status[0], "cancelled")
+            self.assertIsNone(db.execute("SELECT 1 FROM product_jobs WHERE owner=?", (ids["deleted"],)).fetchone())
+
+        self.start_studio()
+        self.assertEqual(self.call(jobs["admin"], admin)[0], 401)
+        self.assertEqual(self.call(jobs["admin"], headers=bearer)[0], 401)
+        for name, invitation in (("suspended", ""), ("deleted", ""), ("unused", "?invite=" + unused_invitation)):
+            with self.subTest(name=name):
+                status, _, headers = self.login_callback(name, invitation)
+                self.assertEqual((status, headers["Location"]), (303, "/?signin=failed"))
+        fresh_admin = self.login("admin")
+        status, record, _ = self.call(jobs["admin"], fresh_admin)
+        self.assertEqual((status, record["status"]), (200, "planned"))
+        self.assertEqual((self.artifacts / record["id"] / "worker.log").read_bytes(), b"admin")
+        for name in members:
+            self.assertEqual(self.call(jobs[name], fresh_admin)[0], 404)
+        print(f"Synthetic restore and access verification took {time.monotonic() - restore_started:.2f}s")
 
     def test_readiness_checks_queue_http_and_authenticated_broker(self):
         key = self.root / "worker.key"

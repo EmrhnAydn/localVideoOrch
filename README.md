@@ -120,10 +120,10 @@ The output for a completed job is under artifacts/<job-id>/runs/. Its status inc
 
 ## Checks
 
-On Windows, after preparing the pinned source, run `python tools/check_native_plan.py`. This submits a sample prompt to a temporary queue, launches the native plan worker, checks the persisted result and removes the temporary workspace. It returns JSON and a nonzero exit code on failure. GitHub Actions runs this acceptance check and the unit suite on Windows.
+On Windows, after preparing the pinned source, run `.\.venv\Scripts\python.exe tools/check_native_plan.py`. This submits a sample prompt to a temporary queue, launches the native plan worker, checks the persisted result and removes the temporary workspace. It returns JSON and a nonzero exit code on failure. GitHub Actions runs this acceptance check and the unit suite on Windows.
 
 ```powershell
-python -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 docker compose --profile cli config --quiet
 docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
 ```

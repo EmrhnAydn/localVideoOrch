@@ -263,13 +263,25 @@ class Identity:
             actor = self._require_fresh(db, secret)
             if actor["role"] == "admin":
                 raise SecurityError("Sign out and sign back in to verify this member account.")
-            actor_id = actor["account_id"]
-            db.execute("UPDATE accounts SET enabled=0 WHERE id=?", (actor_id,))
-            db.execute("DELETE FROM sessions WHERE account_id=?", (actor_id,))
-            db.execute("INSERT OR IGNORE INTO account_erasure VALUES(?)", (actor_id,))
-            db.execute("DELETE FROM invitations WHERE email=?", (mailbox(actor["email"]),))
-            self.audit(db, actor_id, "account_deletion_requested")
-            return actor_id
+            owner = actor["account_id"]
+            self._schedule_erasure(db, owner, actor["email"], owner)
+            return owner
+
+    def reapply_deletion(self, account_id):
+        with self.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            account = db.execute("SELECT email,role,subject FROM accounts WHERE id=? AND issuer=?",
+                                 (account_id, self.provider.issuer)).fetchone()
+            if not account or account["role"] != "member" or account["subject"] == self.admin_subject:
+                raise SecurityError("Select an existing member account in the restored snapshot.")
+            self._schedule_erasure(db, account_id, account["email"], "host-operator")
+
+    def _schedule_erasure(self, db, owner, email, actor):
+        db.execute("UPDATE accounts SET enabled=0 WHERE id=?", (owner,))
+        db.execute("DELETE FROM sessions WHERE account_id=?", (owner,))
+        db.execute("INSERT OR IGNORE INTO account_erasure VALUES(?)", (owner,))
+        db.execute("DELETE FROM invitations WHERE email=?", (mailbox(email),))
+        self.audit(db, actor, "account_deletion_requested", owner)
 
     def pending_erasures(self):
         with self.database() as db:
