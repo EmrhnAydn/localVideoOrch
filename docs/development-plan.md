@@ -26,3 +26,5 @@ The first shared product targets invited members on one managed host. The curren
 | Support ongoing operation | Assign ownership of certificate renewal, provider offboarding, disk pressure and worker outages. Connect readiness and a worker completion check to the site's monitoring. | A staged outage raises an actionable alert and the operator verifies recovery with a completed plan. |
 
 The automated recovery drill covers a matched synthetic snapshot, credential revocation, suspension replay, deletion replay and artifact cleanup. The host-loss release gate requires the encrypted restore rehearsal on the deployment host. [Recovery procedure](private-studio.md#import-restore-and-release-checks)
+
+The authenticated planner probe detects a stopped worker even when Studio readiness succeeds. CI verifies the outage and recovery with the actual worker. Connect the probe to site monitoring and verify alert delivery during the deployment rehearsal. [Planner completion check](product-deployment.md#check-planner-completion)

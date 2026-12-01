@@ -39,6 +39,30 @@ Caddy is the only published service. It receives browser connections directly an
 
 Compose starts workers once the Studio readiness probe succeeds. To diagnose an unhealthy Studio, run `docker compose -f compose.product.yaml exec studio python -m services.product_health`. Its JSON response identifies a failing configuration, identity database, queue database, HTTP service or authenticated broker connection. Run the same module under the native Studio account on Windows. Supply `--port` if the backend uses a custom port. The check opens databases read-only and claims zero jobs. A real sign-in and completed plan exercise the provider and worker separately.
 
+## Check planner completion
+
+From a workstation that trusts the deployment's HTTPS certificate, use a dedicated invited member workspace. Sign in with the provider and create a CLI credential under **Account**. Run these commands from the repository root using the Windows project environment with the product dependencies installed.
+
+```powershell
+.\.venv\Scripts\python.exe -m services.control --studio https://studio.example.com login
+.\.venv\Scripts\python.exe -m tools.check_private_worker --studio https://studio.example.com --timeout 60
+```
+
+For unattended use, run under the account that owns the OS credential store or pass `--credential-file` with the path to a file readable only by the monitoring account. The probe uses the same HTTPS trust settings as the CLI, including `STUDIO_CA_BUNDLE` when configured. Replace expiring CLI credentials through the normal Studio account flow.
+
+Run one probe at a time. It submits a 39-frame synthetic plan, waits for the result, and returns one JSON record. It exits with code 0 when the job reaches `planned`, or 1 on probe failure. The result includes the job ID once submission succeeds. The polling budget starts after submission and individual HTTPS requests use a five-second timeout.
+
+| Reason | What to check |
+| --- | --- |
+| `claim_timeout` | Check whether the plan worker is running, how deep the plan queue is, and whether the broker is accepting the worker. |
+| `completion_timeout` | The worker claimed the plan. Inspect its process and planner diagnostics. |
+| `unexpected_terminal_status` | Inspect the returned status and the job's operator diagnostics. |
+| `submission_failed`, `status_unavailable` or `job_missing` | Check HTTPS, the member credential, workspace access, and the Studio readiness check. |
+
+The probe requests deletion of its queued or finished job. `cleanup: deferred` means the last observed state was running. `cleanup: unconfirmed` means the removal could not be confirmed. Use the job ID to inspect either case. Normal retention applies to jobs that finish later.
+
+CI stops the Compose plan worker, verifies Studio readiness still passes, and checks that a synthetic job reports `claim_timeout`. It restarts the worker and requires a fresh plan to reach `planned` through the same HTTPS interface.
+
 ## Enable rendering
 
 Verify the model hashes against the pinned manifest and keep the four weights on SSD. The model footprint is 29.31 GiB. Set `MODEL_DIR` to that existing directory, `FRAME_STUDIO_RENDER_PEAK_BYTES` to the measured worst-case temporary artifact footprint, and `FRAME_STUDIO_DISK_RESERVE_BYTES` to the free disk reserve you want to retain. The last two values are positive byte counts on the artifact volume. Independently size `STUDIO_RENDER_RAM_LIMIT` for the host and Docker VM based on a measured run, for example `12g` only if the VM has that much available after system, Studio and proxy overhead. The 4 GiB GPU memory budget is separate.

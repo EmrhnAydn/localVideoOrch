@@ -7,7 +7,7 @@ from services.product_identity import https_url
 
 
 class ProductClient:
-    def __init__(self, origin):
+    def __init__(self, origin, *, timeout=20):
         try:
             import keyring
             import requests
@@ -19,15 +19,19 @@ class ProductClient:
         self.http = requests.Session()
         self.http.trust_env = False
         self.http.verify = os.environ.get("STUDIO_CA_BUNDLE") or True
+        self.timeout = timeout
         self.token = None
 
     def call(self, path, body=None, **headers):
-        token = self.token or self.keys.get_password(self.service, "member")
+        try:
+            token = self.token or self.keys.get_password(self.service, "member")
+        except self.keys.errors.KeyringError as exc:
+            raise ValueError("Could not read the Studio credential from the OS credential store.") from exc
         if not token:
             raise ValueError("Run the login command to connect this CLI to your workspace.")
         response = self.http.request("GET" if body is None else "POST", self.origin + path,
                                      headers={"Authorization": "Bearer " + token, **headers},
-                                     json=body, timeout=20, allow_redirects=False)
+                                     json=body, timeout=self.timeout, allow_redirects=False)
         if response.status_code == 404:
             return None
         if not 200 <= response.status_code < 300:

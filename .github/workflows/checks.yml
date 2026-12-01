@@ -61,8 +61,12 @@ jobs:
       MODEL_DIR: ./models
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: python -m pip install -r requirements-product.txt
       - run: python tools/prepare.py
-      - name: Build the private planner and check HTTPS and broker isolation
+      - name: Check private planner HTTPS, worker outage and recovery
         shell: bash
         run: |
           set -eu
@@ -85,18 +89,33 @@ jobs:
           echo "127.0.0.1 $STUDIO_TLS_HOST" | sudo tee -a /etc/hosts >/dev/null
           python -m tools.check_private_pilot https "https://$STUDIO_TLS_HOST" --ca-bundle "$STUDIO_TLS_CERT_FILE"
           "${compose[@]}" exec -T worker python -c "from pathlib import Path; import os; assert os.getuid()==10002; assert not Path('/state/jobs.sqlite').exists() and not Path('/identity/identity.sqlite').exists()"
-          "${compose[@]}" exec -T studio python - <<'PY'
-          from pathlib import Path
+          credential="$private/probe.token"
+          (umask 077; "${compose[@]}" exec -T studio python - > "$credential" <<'PY'
+          import os
           import time
-          from adapters.product_store import ProductStore
-          from core.domain import Request
-          store = ProductStore(Path("/state"), "ci-smoke")
-          job = store.submit(Request("A sailboat crosses a calm lake"), "plan")
-          for _ in range(90):
-              status = store.status(job)["status"]
-              if status not in ("queued", "running"):
-                  break
-              time.sleep(1)
-          assert status == "planned", status
-          store.db.close()
+          from services.product_identity import Identity, digest
+          # Seed one synthetic member in the disposable CI deployment.
+          identity = Identity.from_env()
+          email = "ci-planner@example.test"
+          invite = identity.invite(email)
+          session = identity._admit(
+              {"sub": "ci-planner", "email": email, "email_verified": True,
+               "acr": os.environ["STUDIO_OIDC_MEMBER_ACR"], "auth_time": int(time.time())},
+              digest(invite),
+          )
+          print(identity.issue_cli(session))
           PY
+          )
+          export STUDIO_CA_BUNDLE="$STUDIO_TLS_CERT_FILE"
+          probe=(python -m tools.check_private_worker --studio "https://$STUDIO_TLS_HOST" --credential-file "$credential")
+          "${compose[@]}" stop worker
+          "${compose[@]}" exec -T studio python -m services.product_health
+          status=0
+          "${probe[@]}" --timeout 3 > "$private/outage.json" || status=$?
+          test "$status" = 1
+          python -c 'import json, sys; r = json.load(sys.stdin); assert (r["reason"], r["status"], r["cleanup"]) == ("claim_timeout", "queued", "deleted"), r' < "$private/outage.json"
+          cat "$private/outage.json"
+          "${compose[@]}" start worker
+          "${probe[@]}" --timeout 90 > "$private/recovery.json"
+          python -c 'import json, sys; outage, recovery = (json.load(open(p)) for p in sys.argv[1:]); assert recovery["job_id"] != outage["job_id"] and recovery["cleanup"] == "deleted", recovery' "$private/outage.json" "$private/recovery.json"
+          cat "$private/recovery.json"
