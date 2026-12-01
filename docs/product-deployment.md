@@ -35,6 +35,10 @@ Open the configured HTTPS origin, sign in as the administrator and use **Account
 
 Caddy is the only published service. It receives browser connections directly and supplies their peer IP to the backend. Studio and proxy share a network namespace so Studio can bind its backend to loopback. Their files and service identities are separate. The worker runs without a network interface for external traffic and connects over a read-only mounted Unix-socket directory. It receives job data through the broker. Only Studio mounts the identity and queue databases. The worker writes per-job media and the Studio removes files during retention cleanup. Protect host Docker access as an administrative privilege.
 
+## Check service readiness
+
+Compose starts workers once the Studio readiness probe succeeds. To diagnose an unhealthy Studio, run `docker compose -f compose.product.yaml exec studio python -m services.product_health`. Its JSON response identifies a failing configuration, identity database, queue database, HTTP service or authenticated broker connection. Run the same module under the native Studio account on Windows. Supply `--port` if the backend uses a custom port. The check opens databases read-only and claims zero jobs. A real sign-in and completed plan exercise the provider and worker separately.
+
 ## Enable rendering
 
 Verify the model hashes against the pinned manifest and keep the four weights on SSD. The model footprint is 29.31 GiB. Set `MODEL_DIR` to that existing directory, `FRAME_STUDIO_RENDER_PEAK_BYTES` to the measured worst-case temporary artifact footprint, and `FRAME_STUDIO_DISK_RESERVE_BYTES` to the free disk reserve you want to retain. The last two values are positive byte counts on the artifact volume. Independently size `STUDIO_RENDER_RAM_LIMIT` for the host and Docker VM based on a measured run, for example `12g` only if the VM has that much available after system, Studio and proxy overhead. The 4 GiB GPU memory budget is separate.

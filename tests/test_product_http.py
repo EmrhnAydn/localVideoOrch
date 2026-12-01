@@ -3,15 +3,19 @@ from contextlib import closing
 from functools import partial
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 import unittest
+from uuid import uuid4
 from unittest.mock import patch
 
 from adapters.product_store import ProductStore
 from services.product_identity import Identity
+from services.product_broker import Broker
+from services.product_health import check
 from services.studio_playback import PlaybackCache
 from services.web import StudioHandler, StudioServer, open_store
 
@@ -78,6 +82,30 @@ class ProductHTTP(unittest.TestCase):
         cookie = cookie.split(";")[0]
         _, session, _ = self.call("/api/session", headers={"Cookie": cookie})
         return cookie, session["csrf"]
+
+    def test_readiness_checks_queue_http_and_authenticated_broker(self):
+        key = self.root / "worker.key"
+        key.write_bytes(os.urandom(32))
+        address = r"\\.\pipe\health-" + uuid4().hex if os.name == "nt" else str(self.root / "health.sock")
+        with patch.dict(os.environ, STATE_DIR=str(self.queue), STUDIO_IDENTITY_DIR=str(self.identity.path.parent),
+                        STUDIO_ORIGIN=self.origin, STUDIO_WORKER_KEY=str(key), STUDIO_WORKER_SOCKET=address,
+                        STUDIO_WORKER_SID=""):
+            broker = Broker(self.queue, self.artifacts)
+            try:
+                thread = Thread(target=lambda: broker.authenticate_and_process(broker.listener.accept()), daemon=True)
+                broker.connections.acquire()
+                thread.start()
+                self.assertEqual(check(self.port), {"ready": True})
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+            finally:
+                broker.listener.close()
+            self.assertEqual(check(self.port)["failed_check"], "broker")
+            with patch.dict(os.environ, STUDIO_ORIGIN="https://unknown.test"):
+                self.assertEqual(check(self.port)["failed_check"], "http")
+            with patch.dict(os.environ, STATE_DIR=str(self.root / "absent")):
+                self.assertEqual(check(self.port)["failed_check"], "queue")
+                self.assertFalse((self.root / "absent").exists())
 
     def test_private_workspace_and_revocation(self):
         admin = self.login("admin")
