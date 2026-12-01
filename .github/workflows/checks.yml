@@ -61,12 +61,27 @@ jobs:
       MODEL_DIR: ./models
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
       - run: python -m pip install -r requirements-product.txt
-      - run: python tools/prepare.py
-      - name: Check private planner HTTPS, worker outage and recovery
+      - name: Package the current and previous releases
+        shell: bash
+        run: |
+          set -eu
+          previous=$(python tools/package_release.py --ref 03173d47cd8416c081c7260638811e80ac2bbc01 --output "$RUNNER_TEMP/bundles")
+          current=$(python tools/package_release.py --output "$RUNNER_TEMP/bundles")
+          for release in "$previous" "$current"; do
+            (cd "$release"; sha256sum --check SHA256SUMS)
+            unzip -q "$release/"*.zip -d "$RUNNER_TEMP/install"
+            (cd "$RUNNER_TEMP/install/${release##*/}"; python tools/prepare.py)
+          done
+          echo "PREVIOUS_INSTALL=$RUNNER_TEMP/install/${previous##*/}" >> "$GITHUB_ENV"
+          echo "CURRENT_INSTALL=$RUNNER_TEMP/install/${current##*/}" >> "$GITHUB_ENV"
+          echo "CURRENT_BUNDLE=$current" >> "$GITHUB_ENV"
+      - name: Rehearse a clean install, worker outage, upgrade and data rollback
         shell: bash
         run: |
           set -eu
@@ -81,8 +96,10 @@ jobs:
             -addext "subjectAltName=DNS:$STUDIO_TLS_HOST" -keyout "$STUDIO_TLS_KEY_FILE" -out "$STUDIO_TLS_CERT_FILE"
           # The parent directory is mode 0700. File-backed Compose secrets preserve host modes.
           chmod 0444 "$private"/*
-          compose=(docker compose -f compose.product.yaml)
-          "${compose[@]}" -f compose.product.gpu.yaml config --quiet
+          compose=(docker compose -p studio-release -f "$PREVIOUS_INSTALL/compose.product.yaml")
+          upgrade=(docker compose -p studio-release -f "$CURRENT_INSTALL/compose.product.yaml")
+          rollback=(docker compose -p studio-rollback -f "$PREVIOUS_INSTALL/compose.product.yaml")
+          "${upgrade[@]}" -f "$CURRENT_INSTALL/compose.product.gpu.yaml" config --quiet
           "${compose[@]}" up --build --wait --wait-timeout 90
           tls=(curl --silent --show-error --noproxy '*' --cacert "$STUDIO_TLS_CERT_FILE" --resolve "$STUDIO_TLS_HOST:443:127.0.0.1")
           "${tls[@]}" --fail "https://$STUDIO_TLS_HOST/" >/dev/null
@@ -90,7 +107,8 @@ jobs:
           python -m tools.check_private_pilot https "https://$STUDIO_TLS_HOST" --ca-bundle "$STUDIO_TLS_CERT_FILE"
           "${compose[@]}" exec -T worker python -c "from pathlib import Path; import os; assert os.getuid()==10002; assert not Path('/state/jobs.sqlite').exists() and not Path('/identity/identity.sqlite').exists()"
           credential="$private/probe.token"
-          (umask 077; "${compose[@]}" exec -T studio python - > "$credential" <<'PY'
+          issue_credential() {
+            (umask 077; "$@" exec -T studio python - > "$credential" <<'PY'
           import os
           import time
           from services.product_identity import Identity, digest
@@ -105,7 +123,9 @@ jobs:
           )
           print(identity.issue_cli(session))
           PY
-          )
+            )
+          }
+          issue_credential "${compose[@]}"
           export STUDIO_CA_BUNDLE="$STUDIO_TLS_CERT_FILE"
           probe=(python -m tools.check_private_worker --studio "https://$STUDIO_TLS_HOST" --credential-file "$credential")
           "${compose[@]}" stop worker
@@ -119,3 +139,72 @@ jobs:
           "${probe[@]}" --timeout 90 > "$private/recovery.json"
           python -c 'import json, sys; outage, recovery = (json.load(open(p)) for p in sys.argv[1:]); assert recovery["job_id"] != outage["job_id"] and recovery["cleanup"] == "deleted", recovery' "$private/outage.json" "$private/recovery.json"
           cat "$private/recovery.json"
+
+          # Use the authenticated member client and keep the plans for the restore assertions.
+          member_plan() {
+            python - "$credential" "https://$STUDIO_TLS_HOST" <<'PY'
+          from pathlib import Path
+          import sys
+          import time
+          from core.domain import Request
+          from services.product_client import ProductClient
+          client = ProductClient(sys.argv[2])
+          client.token = Path(sys.argv[1]).read_text().strip()
+          job = client.submit(Request("Release rehearsal plan."), "plan")
+          for _ in range(90):
+              record = client.status(job)
+              if record["status"] not in {"queued", "running"}:
+                  break
+              time.sleep(1)
+          assert record["status"] == "planned", record
+          print(job)
+          PY
+          }
+          original=$(member_plan)
+          "${compose[@]}" stop
+          old_studio=$("${compose[@]}" ps -a -q studio)
+          old_image=$(docker inspect --format '{{.Image}}' "$old_studio")
+          (umask 077; docker run --rm --network none --user 0:0 --volumes-from "$old_studio":ro \
+            --entrypoint tar "$old_image" -C / -cpf - identity state artifacts > "$private/snapshot.tar")
+
+          "${upgrade[@]}" up --build --force-recreate --wait --wait-timeout 90
+          "${upgrade[@]}" exec -T studio test -s "/artifacts/$original/worker.log"
+          later=$(member_plan)
+          check_workspace() {
+            python - "$credential" "https://$STUDIO_TLS_HOST" "$original" "$later" "$1" <<'PY'
+          from pathlib import Path
+          import sys
+          from services.product_client import ProductClient
+          client = ProductClient(sys.argv[2])
+          client.token = Path(sys.argv[1]).read_text().strip()
+          assert client.status(sys.argv[3])["status"] == "planned"
+          later = client.status(sys.argv[4])
+          if sys.argv[5] == "upgraded":
+              assert later["status"] == "planned"
+          else:
+              assert later is None
+          PY
+          }
+          check_workspace upgraded
+          "${upgrade[@]}" stop
+
+          "${rollback[@]}" create --build
+          rollback_studio=$("${rollback[@]}" ps -a -q studio)
+          docker run --rm -i --network none --user 0:0 --volumes-from "$rollback_studio" \
+            --entrypoint tar "$old_image" -C / -xpf - < "$private/snapshot.tar"
+          "${rollback[@]}" up --wait --wait-timeout 90
+          "${rollback[@]}" exec -T studio python -m services.identity_admin invalidate-credentials
+          status=0
+          "${probe[@]}" --timeout 3 > "$private/revoked.json" || status=$?
+          test "$status" = 1
+          python -c 'import json, sys; assert json.load(sys.stdin)["reason"] == "submission_failed"' < "$private/revoked.json"
+          issue_credential "${rollback[@]}"
+          check_workspace rolled-back
+          "${rollback[@]}" exec -T studio test -s "/artifacts/$original/worker.log"
+          "${rollback[@]}" exec -T studio test ! -e "/artifacts/$later"
+          "${probe[@]}" --timeout 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frame-studio-release-${{ github.sha }}
+          path: ${{ env.CURRENT_BUNDLE }}
+          if-no-files-found: error

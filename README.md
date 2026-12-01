@@ -12,6 +12,8 @@ For a shared local installation, use Private Studio. Review the findings and dep
 
 For private workspaces with sign-in, member invitations, account settings and authenticated CLI access, follow the [private Studio deployment guide](docs/private-studio.md). The local startup below opens the offline, single-user Studio.
 
+For a versioned Docker planner installation, use the [Private Studio release guide](docs/product-release.md).
+
 After the native environment setup below, start the studio from the project root:
 
 ```powershell
