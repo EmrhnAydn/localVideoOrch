@@ -208,11 +208,16 @@ async function openWorkspace() {
     }
     session = identity;
     const product = identity.mode === "product";
+    const planOnly = product && identity.render_enabled === false;
+    form.elements.mode.querySelector('[value="render"]').disabled = planOnly;
+    if (planOnly) form.elements.mode.value = "plan";
+    updateProfile();
     document.querySelector("#account-open").hidden = !product;
     document.querySelector("#workers").hidden = product && identity.user.role !== "admin";
     document.querySelector("#sidebar").hidden = document.querySelector("#open-sidebar").hidden = false;
     sidebar(!mobile.matches && localStorage.getItem("studio-sidebar") !== "closed");
-    welcomeMessage.textContent = product ? "Compose a scene and save the video to your private workspace." :
+    welcomeMessage.textContent = planOnly ? "Compose a scene and save its plan to your private workspace." :
+      product ? "Compose a scene and save the video to your private workspace." :
       "Compose a scene and turn it into video on your local GPU.";
     workspaceAction.textContent = "Start a new chat";
     workspaceAction.href = "#new";
@@ -411,7 +416,8 @@ function jobCard(job) {
   meta.append(permalink);
   card.append(element("h3", job.prompt, "job-prompt"), heading, meta, jobProgress(job));
   if (job.status === "running" && job.activity) card.append(element("p", job.activity, "activity"));
-  if (job.status === "planned") card.append(element("p", "The plan is ready. Select Render video to generate a clip.", "activity"));
+  if (job.status === "planned" && session?.render_enabled !== false)
+    card.append(element("p", "The plan is ready. Select Render video to generate a clip.", "activity"));
   const rejected = job.status === "failed" && job.has_preview;
   if (rejected) card.append(element("p", "Quality review · rejected render", "review-label"));
   if (job.status === "failed") card.append(element("p", job.activity || job.detail, "error"));
@@ -582,7 +588,8 @@ function updateProfile() {
   submitButton.title = action;
   document.querySelector("#hint").textContent = render
     ? (form.elements.frames.value === "39" ? "640 × 384 · " + videoFps + " fps" :
-      "Longer renders are unverified on the 4 GiB laptop GPU.")
+      "Longer clips take more time to render.")
+    : session?.render_enabled === false ? "This Studio accepts plans. Rendering is awaiting storage configuration."
     : "The plan worker prepares engine arguments without rendering a video.";
 }
 for (const option of form.elements.frames.options) option.textContent = frameLabel(option.value);

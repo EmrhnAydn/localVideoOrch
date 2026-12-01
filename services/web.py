@@ -13,6 +13,7 @@ import subprocess
 from urllib.parse import parse_qs, urlsplit
 
 from adapters.store import Store, state_root
+from adapters.product_store import render_storage_budget
 from core.domain import DEFAULT_FRAMES, Request
 from services.studio_activity import gate_diagnosis, render_activity
 from services.studio_workers import StudioWorkers
@@ -264,11 +265,8 @@ class StudioHandler(StudioSecurity, BaseHTTPRequestHandler):
                 if self.identity and payload.keys() - {"prompt", "mode", "seed", "frames", "chat_id"}:
                     raise ValueError("Unknown submission field")
                 request, mode = submission(payload)
-                if self.identity and mode == "render":
-                    peak = int(os.environ.get("FRAME_STUDIO_RENDER_PEAK_BYTES", 0))
-                    reserve = int(os.environ.get("FRAME_STUDIO_DISK_RESERVE_BYTES", 0))
-                    if min(peak, reserve) <= 0:
-                        return self.json_reply(503, {"error": "Rendering is awaiting storage configuration. Choose Plan only or contact your Studio administrator."})
+                if self.identity and mode == "render" and not all(render_storage_budget()):
+                    return self.json_reply(503, {"error": "Rendering is awaiting storage configuration. Choose Plan only or contact your Studio administrator."})
                 options = {"idempotency_key": self.headers.get("Idempotency-Key")} if self.identity else {}
                 return self.json_reply(201, {"id": store.submit(request, mode, payload.get("chat_id"), **options)})
             match = JOB_ROUTE.fullmatch(path)

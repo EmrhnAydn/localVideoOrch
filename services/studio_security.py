@@ -5,6 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 from threading import Lock
 from time import monotonic
 
+from adapters.product_store import render_storage_budget
+
 
 class RequestLimits:
     """Bound expensive actions per minute without persisting browser identifiers."""
@@ -93,8 +95,10 @@ class StudioSecurity:
             self.principal = self.identity.session(self.secret)
         if method == "GET" and path == "/api/session":
             user = {"name": self.principal["email"], "role": self.principal["role"]} if self.principal else None
-            self.json_reply(200, {"mode": "product", "user": user,
-                                  "csrf": self.principal.get("csrf", "") if user else ""})
+            session = {"mode": "product", "user": user, "csrf": self.principal.get("csrf", "") if user else ""}
+            if user:
+                session["render_enabled"] = all(render_storage_budget())
+            self.json_reply(200, session)
             return False
         if not self.principal:
             self.json_reply(401, {"error": "Sign in to open your workspace."})

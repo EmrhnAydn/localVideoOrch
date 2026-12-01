@@ -149,11 +149,13 @@ class ProductHTTP(unittest.TestCase):
 
     def test_private_range_and_removal(self):
         who = self.login("admin")
-        with patch.dict("os.environ", {"FRAME_STUDIO_RENDER_PEAK_BYTES": "0"}):
+        with patch.dict("os.environ", {"FRAME_STUDIO_RENDER_PEAK_BYTES": "invalid"}):
+            self.assertFalse(self.call("/api/session", who)[1]["render_enabled"])
             self.assertEqual(self.call("/api/jobs", who, {"mode": "render", "prompt": "Clouds"})[0], 503)
         queue = ProductStore.worker(self.queue, artifacts=self.artifacts)
         with closing(queue.db), patch.dict("os.environ", {"FRAME_STUDIO_RENDER_PEAK_BYTES": "1",
                                                          "FRAME_STUDIO_DISK_RESERVE_BYTES": "1"}):
+            self.assertTrue(self.call("/api/session", who)[1]["render_enabled"])
             job = self.call("/api/jobs", who, {"mode": "render", "prompt": "Clouds"})[1]["id"]
             claim = queue.claim("render")
             directory = self.artifacts / job

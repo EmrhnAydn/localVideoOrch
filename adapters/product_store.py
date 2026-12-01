@@ -18,6 +18,15 @@ APPLICATION_ID = 0x46535451
 IMPORT_OWNER = "!legacy-import"
 
 
+def render_storage_budget():
+    """Reserved peak and minimum free bytes. Zero disables render admission."""
+    try:
+        return (max(0, int(os.environ.get("FRAME_STUDIO_RENDER_PEAK_BYTES", 0))),
+                max(0, int(os.environ.get("FRAME_STUDIO_DISK_RESERVE_BYTES", 0))))
+    except ValueError:
+        return 0, 0
+
+
 class ResourceNotFound(ValueError):
     pass
 
@@ -342,8 +351,7 @@ class ProductWorkerStore:
                 return None
             peak = 0
             if mode == "render":
-                peak = int(os.environ.get("FRAME_STUDIO_RENDER_PEAK_BYTES", 0))
-                reserve = int(os.environ.get("FRAME_STUDIO_DISK_RESERVE_BYTES", 0))
+                peak, reserve = render_storage_budget()
                 if peak <= 0 or reserve <= 0 or self.artifacts is None:
                     return None
                 reserved = self.db.execute("SELECT coalesce(sum(reserved_bytes),0) FROM product_jobs").fetchone()[0]
