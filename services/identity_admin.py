@@ -32,7 +32,12 @@ def main():
             identity.invalidate_credentials()
             result = {"credentials_revoked": True}
         elif args.command == "reapply-deletion":
+            from adapters.store import ProductStore, state_root
+
             identity.reapply_deletion(args.account_id)
+            store = ProductStore(state_root(), args.account_id)
+            with closing(store.db):
+                store.erase()
             result = {"id": args.account_id, "deletion_queued": True}
         else:
             from adapters.store import ProductStore, state_root

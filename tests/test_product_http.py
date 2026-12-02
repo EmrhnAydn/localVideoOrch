@@ -125,6 +125,8 @@ class ProductHTTP(unittest.TestCase):
                 self.assertTrue(queue.finish(job, "planned", "", claim.claim_token))
                 jobs[name] = "/api/jobs/" + job
             queued = self.call("/api/jobs", members["suspended"], {"prompt": "Queued", "mode": "plan"})[1]["id"]
+            self.assertEqual(self.call("/api/jobs", members["deleted"], {"prompt": "Queued for deletion",
+                                                                         "mode": "plan"})[0], 201)
         unused_invitation = self.identity.invite("unused@example.test")
         self.assertEqual(self.call(jobs["admin"], headers=bearer)[0], 200)
         self.server_lifetime.close()
@@ -151,7 +153,13 @@ class ProductHTTP(unittest.TestCase):
         self.assertFalse(self.operator_command("suspend", ids["suspended"])["enabled"])
         with self.assertRaises(SecurityError):
             self.identity.reapply_deletion(ids["admin"])
+        with patch.object(ProductStore, "erase", side_effect=OSError("Queue unavailable")), self.assertRaises(SystemExit):
+            self.operator_command("reapply-deletion", ids["deleted"])
+        self.assertIn(ids["deleted"], self.identity.pending_erasures())
         self.assertTrue(self.operator_command("reapply-deletion", ids["deleted"])["deletion_queued"])
+        restored_queue = ProductStore.worker(self.queue, self.artifacts)
+        with closing(restored_queue.db):
+            self.assertIsNone(restored_queue.claim("plan"))
         address = r"\\.\pipe\recovery-" + uuid4().hex if os.name == "nt" else str(self.root / "recovery.sock")
         key = self.root / "recovery.key"
         key.write_bytes(os.urandom(32))

@@ -40,7 +40,9 @@ def check(client, timeout):
         reason = "status_unavailable"
 
     cleanup = "deferred"
-    if status != "running":
+    if status == "failed":
+        cleanup = "retained"
+    elif status != "running":
         try:
             deleted = client.call(f"/api/jobs/{job_id}/delete", {})
             cleanup = "already_absent" if deleted is None else "deleted"

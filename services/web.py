@@ -388,6 +388,7 @@ def main():
         address = identity.origin if identity else f"http://localhost:{server.server_port}"
         print(f"Studio available at {address}", flush=True)
         if identity:
+            workers.reconcile_erasures(identity)
             Thread(target=workers.listen, daemon=True).start()
             Thread(target=workers.maintain, args=(identity,), daemon=True).start()
         elif workers.managed:

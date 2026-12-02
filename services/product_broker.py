@@ -127,12 +127,15 @@ class Broker:
                 logging.getLogger(__name__).exception("Product storage maintenance failed")
             time.sleep(60)
 
-    def maintenance_pass(self, identity):
+    def reconcile_erasures(self, identity):
         for owner in identity.pending_erasures():
             store = ProductStore(self.root, owner)
             with closing(store.db):
                 store.erase()
             identity.finish_erasure(owner)
+
+    def maintenance_pass(self, identity):
+        self.reconcile_erasures(identity)
         queue = ProductStore.worker(self.root, artifacts=self.artifacts)
         with closing(queue.db):
             queue.expire()

@@ -59,7 +59,7 @@ Run one probe at a time. It submits a 39-frame synthetic plan, waits for the res
 | `unexpected_terminal_status` | Inspect the returned status and the job's operator diagnostics. |
 | `submission_failed`, `status_unavailable` or `job_missing` | Check HTTPS, the member credential, workspace access, and the Studio readiness check. |
 
-The probe requests deletion of its queued or finished job. `cleanup: deferred` means the last observed state was running. `cleanup: unconfirmed` means the removal could not be confirmed. Use the job ID to inspect either case. Normal retention applies to jobs that finish later.
+The probe removes successful plans and queued timeout jobs. A failed plan reports `cleanup: retained` and keeps its diagnostics under the normal failed-job retention period. Use the job ID to investigate. A running job reports `cleanup: deferred`. A removal request whose outcome could not be confirmed reports `cleanup: unconfirmed`.
 
 CI stops the Compose plan worker, verifies Studio readiness still passes, and checks that a synthetic job reports `claim_timeout`. It restarts the worker and requires a fresh plan to reach `planned` through the same HTTPS interface.
 

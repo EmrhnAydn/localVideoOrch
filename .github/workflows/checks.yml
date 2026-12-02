@@ -128,18 +128,6 @@ jobs:
           issue_credential "${compose[@]}"
           export STUDIO_CA_BUNDLE="$STUDIO_TLS_CERT_FILE"
           probe=(python -m tools.check_private_worker --studio "https://$STUDIO_TLS_HOST" --credential-file "$credential")
-          "${compose[@]}" stop worker
-          "${compose[@]}" exec -T studio python -m services.product_health
-          status=0
-          "${probe[@]}" --timeout 3 > "$private/outage.json" || status=$?
-          test "$status" = 1
-          python -c 'import json, sys; r = json.load(sys.stdin); assert (r["reason"], r["status"], r["cleanup"]) == ("claim_timeout", "queued", "deleted"), r' < "$private/outage.json"
-          cat "$private/outage.json"
-          "${compose[@]}" start worker
-          "${probe[@]}" --timeout 90 > "$private/recovery.json"
-          python -c 'import json, sys; outage, recovery = (json.load(open(p)) for p in sys.argv[1:]); assert recovery["job_id"] != outage["job_id"] and recovery["cleanup"] == "deleted", recovery' "$private/outage.json" "$private/recovery.json"
-          cat "$private/recovery.json"
-
           # Use the authenticated member client and keep the plans for the restore assertions.
           member_plan() {
             python - "$credential" "https://$STUDIO_TLS_HOST" <<'PY'
@@ -171,6 +159,18 @@ jobs:
 
           "${upgrade[@]}" up --build --force-recreate --wait --wait-timeout 90
           "${upgrade[@]}" exec -T studio test -s "/artifacts/$original/worker.log"
+          "${upgrade[@]}" stop worker
+          "${upgrade[@]}" exec -T studio python -m services.product_health
+          status=0
+          "${probe[@]}" --timeout 3 > "$private/outage.json" || status=$?
+          test "$status" = 1
+          python -c 'import json, sys; r = json.load(sys.stdin); assert (r["reason"], r["status"], r["cleanup"]) == ("claim_timeout", "queued", "deleted"), r' < "$private/outage.json"
+          cat "$private/outage.json"
+          "${upgrade[@]}" start worker
+          "${probe[@]}" --timeout 90 > "$private/recovery.json"
+          python -c 'import json, sys; outage, recovery = (json.load(open(p)) for p in sys.argv[1:]); assert recovery["job_id"] != outage["job_id"] and recovery["cleanup"] == "deleted", recovery' "$private/outage.json" "$private/recovery.json"
+          cat "$private/recovery.json"
+
           later=$(member_plan)
           check_workspace() {
             python - "$credential" "https://$STUDIO_TLS_HOST" "$original" "$later" "$1" <<'PY'
