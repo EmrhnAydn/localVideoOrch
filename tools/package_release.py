@@ -21,6 +21,14 @@ def package(ref, output):
         cwd=PROJECT, text=True,
     ).strip()
     version = revision[:12]
+    if re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", ref):
+        tag_revision = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"refs/tags/{ref}^{{commit}}"],
+            cwd=PROJECT, text=True,
+        ).strip()
+        if revision != tag_revision:
+            raise ValueError(f"Ambiguous release tag: {ref}")
+        version = ref
     name = "frame-studio-" + version
     directory = output / name
     directory.mkdir(parents=True)

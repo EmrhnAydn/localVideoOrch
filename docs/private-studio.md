@@ -4,7 +4,7 @@ Members sign in at one HTTPS address, open their own chats, submit work, and dow
 
 ## Prepare the host
 
-Complete the native Python, pinned engine and model setup in the [README](../README.md). Install the account dependencies in the Studio environment and on computers running the authenticated control CLI.
+Complete the native Python, pinned engine and model setup in the [local setup guide](local-setup.md). Install the account dependencies in the Studio environment and on computers running the authenticated control CLI.
 
 ```powershell
 $python = '.\.venv\Scripts\python.exe'

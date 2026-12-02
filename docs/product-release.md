@@ -1,8 +1,8 @@
 # Private Studio releases
 
-The first release package targets the Docker planner. A version is the first 12 characters of the source commit. Each package contains the committed source ZIP, `release.json` with the full source commit, pinned VideoTurko revision and dependency file hashes, and `SHA256SUMS` for the ZIP and manifest. Obtain these files together from the trusted build and verify the checksums before extracting. The GitHub Actions artifact is published after the rehearsal succeeds.
+The first release package targets the Docker planner. Download the ZIP, manifest and checksums from the [GitHub release](https://github.com/EmrhnAydn/localVideoOrch/releases). Packaging a release tag such as `v0.1.0` uses the tag as the bundle version. Development builds use the first 12 characters of the source commit. Each package contains the committed source ZIP, `release.json` with the full source commit, pinned VideoTurko revision and dependency file hashes, and `SHA256SUMS` for the ZIP and manifest. Obtain these files together from the trusted build and verify the checksums before extracting. The GitHub Actions artifact is published after the rehearsal succeeds.
 
-From a source checkout, reproduce a bundle by selecting the same commit and Git version. The output destination must be outside the installation directories. Only committed files are archived.
+From a source checkout, reproduce a bundle by selecting the same release tag and Git version. The output destination must be outside the installation directories. Only committed files are archived.
 
 ```powershell
 .\.venv\Scripts\python.exe tools/package_release.py --ref COMMIT_OR_TAG --output C:\FrameStudio\releases
