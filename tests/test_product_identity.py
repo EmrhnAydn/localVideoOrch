@@ -108,6 +108,18 @@ class IdentityTests(unittest.TestCase):
         self.assertIsNone(self.identity.cli_session(token))
         self.assertIsNotNone(self.identity.session(user))
 
+    def test_operator_reset_during_provider_exchange_prevents_session_issuance(self):
+        def exchange(*args):
+            self.identity.invalidate_credentials()
+            return self.provider.claims
+
+        with patch.object(self.provider, "exchange", side_effect=exchange):
+            with self.assertRaises(SecurityError):
+                self.login()
+        with self.identity.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 0)
+        self.assertIsNotNone(self.identity.session(self.login()))
+
     def test_suspension_and_recovery(self):
         admin = self.login()
         with self.assertRaises(SecurityError):

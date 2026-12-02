@@ -207,18 +207,21 @@ class Identity:
             tx = db.execute("SELECT * FROM transactions WHERE cookie=? AND state=? AND expires>?",
                             (digest(transaction_cookie), digest(state), time.time())).fetchone()
             if tx:
-                db.execute("DELETE FROM transactions WHERE cookie=?", (tx["cookie"],))
+                # Consume the callback state, but keep the transaction revocable during provider I/O.
+                db.execute("UPDATE transactions SET state='' WHERE cookie=?", (tx["cookie"],))
         try:
             if not tx or not code:
                 raise SecurityError("Start a new sign-in.")
             claims = self.provider.exchange(code, tx["nonce"], tx["verifier"])
-            return self._admit(claims, tx["invitation"])
+            return self._admit(claims, tx)
         except Exception as exc:
             with self.database() as db:
+                if tx:
+                    db.execute("DELETE FROM transactions WHERE cookie=?", (tx["cookie"],))
                 self.audit(db, None, "login_refused")
             raise SecurityError("Sign-in was unsuccessful. Check your invitation and sign-in method.") from exc
 
-    def _admit(self, claims, invitation):
+    def _admit(self, claims, tx):
         subject = claims["sub"]
         authenticated = claims.get("auth_time")
         if type(authenticated) is not int or not 0 <= int(time.time()) - authenticated < FRESH_AUTH_SECONDS:
@@ -227,6 +230,10 @@ class Identity:
         verified = claims.get("email_verified") is True and isinstance(email, str) and bool(email.strip())
         with self.database() as db:
             db.execute("BEGIN IMMEDIATE")
+            consumed = db.execute("DELETE FROM transactions WHERE cookie=? AND state='' AND expires>?",
+                                  (tx["cookie"], time.time()))
+            if consumed.rowcount != 1:
+                raise SecurityError("Start a new sign-in.")
             account = db.execute("SELECT * FROM accounts WHERE issuer=? AND subject=?",
                                  (self.provider.issuer, subject)).fetchone()
             admin = subject == self.admin_subject
@@ -245,7 +252,7 @@ class Identity:
                     raise SecurityError("A verified email is required.")
                 if not admin:
                     used = db.execute("DELETE FROM invitations WHERE digest=? AND email=? AND expires>?",
-                                      (invitation, mailbox(email), time.time()))
+                                      (tx["invitation"], mailbox(email), time.time()))
                     if used.rowcount != 1:
                         raise SecurityError("Invitation required.")
                 account_id = uuid4().hex
