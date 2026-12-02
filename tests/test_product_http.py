@@ -19,7 +19,7 @@ from services import identity_admin
 from services.product_identity import Identity, SecurityError
 from services.product_broker import Broker
 from services.product_health import check
-from services.studio_playback import PlaybackCache
+from services.studio_playback import preview_cache_path
 from services.web import StudioHandler, StudioServer, open_store
 
 
@@ -300,12 +300,15 @@ class ProductHTTP(unittest.TestCase):
             directory.mkdir()
             video = directory / "video.avi"
             video.write_bytes(b"video")
-            cache = PlaybackCache(directory / "previews")
-            cache.directory.mkdir()
-            cache.cache_path(job, video).write_bytes(b"mp4preview")
+            previews = directory / "previews"
+            previews.mkdir()
+            preview_cache_path(previews, job, video).write_bytes(b"mp4preview")
             queue.finish(job, "completed", str(video), claim.claim_token)
             base = "/api/jobs/" + job
-            status, data, headers = self.call(base + "/preview", who, headers={"Range": "bytes=1-3"})
+            with patch("services.studio_playback.shutil.which") as find_encoder:
+                self.assertTrue(self.call("/api/jobs", who)[1][0]["has_preview"])
+                status, data, headers = self.call(base + "/preview", who, headers={"Range": "bytes=1-3"})
+                find_encoder.assert_not_called()
             self.assertEqual((status, data, headers["Content-Range"]), (206, b"p4p", "bytes 1-3/10"))
             self.assertIn("no-store", headers["Cache-Control"])
             self.assertEqual(self.call(base + "/video", who)[1], b"video")

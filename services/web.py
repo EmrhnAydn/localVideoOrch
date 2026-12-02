@@ -17,7 +17,7 @@ from adapters.product_store import render_storage_budget
 from core.domain import DEFAULT_FRAMES, Request
 from services.studio_activity import gate_diagnosis, render_activity
 from services.studio_workers import StudioWorkers
-from services.studio_playback import PlaybackCache, preview_source
+from services.studio_playback import PlaybackCache, preview_cache_path, preview_source
 from services.studio_security import StudioSecurity, RequestLimits
 from services.studio_files import private_file
 from threading import BoundedSemaphore, Thread
@@ -316,9 +316,12 @@ class StudioHandler(StudioSecurity, BaseHTTPRequestHandler):
     def product_preview(self, root, record, diagnosis):
         source = preview_source(root, record, diagnosis)
         if source:
-            cache = PlaybackCache(root / "previews")
-            if cache.cached(record["id"], source):
-                return cache.cache_path(record["id"], source)
+            try:
+                path = preview_cache_path(root / "previews", record["id"], source)
+            except FileNotFoundError:
+                return None
+            if path.resolve() == path and path.is_file():
+                return path
 
     def artifact(self, record, action):
         root = self.artifacts / record["id"]

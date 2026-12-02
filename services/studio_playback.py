@@ -33,23 +33,20 @@ def preview_source(directory, record, diagnosis):
     return None
 
 
+def preview_cache_path(directory, job_id, source):
+    stamp = source.stat()
+    return directory / f"{job_id}-{stamp.st_size}-{stamp.st_mtime_ns}.mp4"
+
+
 class PlaybackCache:
     def __init__(self, directory):
         self.directory = directory
         self.ffmpeg = shutil.which("ffmpeg")
         self.lock = Lock()
 
-    def cache_path(self, job_id, source):
-        stamp = source.stat()
-        return self.directory / f"{job_id}-{stamp.st_size}-{stamp.st_mtime_ns}.mp4"
-
-    def cached(self, job_id, source):
-        path = self.cache_path(job_id, source)
-        return path.resolve() == path and path.is_file()
-
     def prepare(self, job_id, source):
         with self.lock:
-            path = self.cache_path(job_id, source)
+            path = preview_cache_path(self.directory, job_id, source)
             if path.resolve() != path:
                 raise OSError("Invalid preview cache")
             if path.is_file():
