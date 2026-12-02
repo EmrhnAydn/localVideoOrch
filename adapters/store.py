@@ -54,13 +54,18 @@ class Store:
             raise ValueError("Chat not found")
 
     def chats(self, search):
-        rows = self.db.execute("""
-            SELECT i.chat_id AS id, first.prompt AS title, first.mode, first.frames, COUNT(*) AS count
-            FROM chat_items i JOIN jobs j ON j.id=i.job_id
-            JOIN jobs first ON first.id=(SELECT job_id FROM chat_items
-                WHERE chat_id=i.chat_id ORDER BY seq LIMIT 1)
-            GROUP BY i.chat_id HAVING MAX(instr(lower(j.prompt),lower(?))) > 0
-            ORDER BY MAX(i.seq) DESC""", (search,))
+        match = "HAVING MAX(instr(lower(j.prompt), lower(?))) > 0" if search else ""
+        rows = self.db.execute(f"""
+            WITH history AS (
+                SELECT i.chat_id, MAX(i.seq) AS last_seq, COUNT(*) AS count
+                FROM chat_items i JOIN jobs j ON j.id=i.job_id
+                GROUP BY i.chat_id {match}
+            )
+            SELECT h.chat_id AS id, j.prompt AS title, j.mode, j.frames, h.count
+            FROM history h JOIN jobs j ON j.id=(
+                SELECT job_id FROM chat_items WHERE chat_id=h.chat_id ORDER BY seq LIMIT 1
+            )
+            ORDER BY h.last_seq DESC""", (search,) if search else ())
         return [dict(row) for row in rows]
 
     def chat_jobs(self, chat_id):

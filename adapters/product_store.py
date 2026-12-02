@@ -262,13 +262,18 @@ class ProductStore:
         return job_id
 
     def chats(self, search):
-        rows = self.db.execute("""
-            SELECT i.chat_id AS id, first.prompt AS title, first.mode, first.frames, COUNT(*) AS count
-            FROM product_items i JOIN product_jobs j ON j.id=i.job_id AND j.owner=i.owner
-            JOIN product_jobs first ON first.id=(SELECT job_id FROM product_items
-                WHERE owner=i.owner AND chat_id=i.chat_id ORDER BY seq LIMIT 1)
-            WHERE i.owner=? GROUP BY i.chat_id HAVING MAX(instr(lower(j.prompt),lower(?))) > 0
-            ORDER BY MAX(i.seq) DESC""", (self.owner, search))
+        prompt_join = "JOIN product_jobs j ON j.owner=i.owner AND j.id=i.job_id" if search else ""
+        match = "HAVING MAX(instr(lower(j.prompt), lower(?))) > 0" if search else ""
+        rows = self.db.execute(f"""
+            WITH history AS (
+                SELECT i.chat_id, MIN(i.seq) AS first_seq, MAX(i.seq) AS last_seq, COUNT(*) AS count
+                FROM product_items i {prompt_join}
+                WHERE i.owner=? GROUP BY i.chat_id {match}
+            )
+            SELECT h.chat_id AS id, j.prompt AS title, j.mode, j.frames, h.count
+            FROM history h JOIN product_items i ON i.seq=h.first_seq
+            JOIN product_jobs j ON j.owner=i.owner AND j.id=i.job_id
+            ORDER BY h.last_seq DESC""", (self.owner, search) if search else (self.owner,))
         return [dict(row) for row in rows]
 
     def chat_jobs(self, chat_id):

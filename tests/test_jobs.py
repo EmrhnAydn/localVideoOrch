@@ -54,7 +54,11 @@ class Lifecycle(unittest.TestCase):
         self.store.share(video, chat)
         self.assertEqual([row["id"] for row in self.store.chat_jobs(chat)], [chat, followup, video])
         self.assertEqual(self.store.original_chat(video), video)
-        self.assertEqual(self.store.chats("evening")[0]["title"], "Harbour shots")
+        history = self.store.chats("")
+        self.assertEqual([row["id"] for row in history], [chat, video])
+        self.assertEqual(self.store.chats("EVENING"), [history[0]])
+        self.assertEqual((history[0]["title"], history[0]["mode"], history[0]["count"]),
+                         ("Harbour shots", "plan", 3))
         with self.assertRaises(ValueError):
             self.store.submit(Request("Missing chat"), "render", "missing")
         self.assertEqual(len(self.store.recent(10)), 3)

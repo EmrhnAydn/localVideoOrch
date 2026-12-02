@@ -43,6 +43,17 @@ class ProductQueue(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError), self.a.db:
             self.a.db.execute("INSERT INTO product_items(owner,job_id,chat_id) VALUES(?,?,?)", ("bob", private, public))
 
+    def test_history_search_keeps_first_job_and_counts_every_item(self):
+        chat = self.a.submit(Request("Harbour shots"), "plan")
+        other = self.a.submit(Request("Open water"), "render")
+        self.a.submit(Request("Evening light"), "render", chat)
+        self.b.submit(Request("Evening elsewhere"), "plan")
+        history = self.a.chats("")
+        self.assertEqual([row["id"] for row in history], [chat, other])
+        self.assertEqual(self.a.chats("EVENING"), [history[0]])
+        self.assertEqual((history[0]["title"], history[0]["mode"], history[0]["count"]),
+                         ("Harbour shots", "plan", 2))
+
     def test_concurrent_retries_and_limits(self):
         def submit(key):
             store = ProductStore(self.root, "bob")
